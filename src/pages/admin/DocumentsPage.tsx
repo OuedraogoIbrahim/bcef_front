@@ -69,6 +69,7 @@ import { formatDate, formatDateTime, fullName } from '@/lib/format';
 import { notify } from '@/lib/notify';
 import { adminService } from '@/services/admin.service';
 import type { AdminDocument, DocumentAssignment } from '@/types/models';
+import { PROVIDER_ROLES } from '@/types/models';
 
 /** Taille du lot de comptes proposés à l'affectation. */
 const PICKER_SIZE = 100;
@@ -147,7 +148,7 @@ export function DocumentsPage() {
   const [toDelete, setToDelete] = useState<AdminDocument | null>(null);
 
   const usersRequest = useAsync(
-    () => adminService.users({ per_page: PICKER_SIZE }),
+    () => adminService.users({ roles: PROVIDER_ROLES, per_page: PICKER_SIZE }),
     [],
   );
 
@@ -654,9 +655,9 @@ export function DocumentsPage() {
                           <StatusBadge kind="document" status={assignment.status} />
                         </div>
 
-                        {assignment.response_note ? (
+                        {assignment.response_notes ? (
                           <p className="rounded-md bg-muted/50 p-2 text-xs">
-                            {assignment.response_note}
+                            {assignment.response_notes}
                           </p>
                         ) : null}
 

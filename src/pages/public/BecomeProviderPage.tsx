@@ -20,7 +20,6 @@ import {
   PhoneIcon,
   SendIcon,
   TruckIcon,
-  UsersIcon,
 } from 'lucide-react';
 
 import { Section, SectionHeading } from '@/components/shared/section';
@@ -31,7 +30,7 @@ import { ROLE_LABEL } from '@/lib/constants';
 import { paths } from '@/routes/paths';
 import type { RoleSlug } from '@/types/models';
 
-/** Les quatre profils fournisseurs ouverts par l'administration. */
+/** Les trois profils fournisseurs ouverts par l'administration. */
 const PROFILES: Array<{
   role: RoleSlug;
   icon: typeof CarIcon;
@@ -51,11 +50,6 @@ const PROFILES: Array<{
     role: 'transporter',
     icon: TruckIcon,
     description: 'Transport de marchandises sur les axes que vous couvrez.',
-  },
-  {
-    role: 'rental',
-    icon: UsersIcon,
-    description: 'Mise à disposition de véhicules en partenariat avec BCEF.',
   },
 ];
 
@@ -282,9 +276,6 @@ export function BecomeProviderPage() {
             >
               <MailIcon />
               Demander un accès
-            </Button>
-            <Button variant="outline" render={<Link to={paths.contact} />}>
-              Formulaire de contact
             </Button>
           </div>
         </div>

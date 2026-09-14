@@ -9,6 +9,7 @@
  * ⚠️ Le statut se change par une route dédiée (`PATCH .../status`) et non par la
  * mise à jour de la fiche.
  * ⚠️ `license_types` est un tableau : le backend attend `license_types[]`.
+ * ⚠️ La suppression est un soft-delete ; le chauffeur peut être réactivé.
  */
 
 import { useState } from 'react';
@@ -18,8 +19,10 @@ import {
   PencilIcon,
   PhoneIcon,
   PlusIcon,
+  RotateCcwIcon,
   SearchIcon,
   Trash2Icon,
+  UserXIcon,
   UsersIcon,
   XIcon,
 } from 'lucide-react';
@@ -128,16 +131,20 @@ export function DriversPage() {
   const search = searchParams.get('search') ?? '';
   const [searchDraft, setSearchDraft] = useState(search);
 
+  // Filtre "désactivés seulement"
+  const onlyDeleted = searchParams.get('only_deleted') === '1';
+
   const request = useAsync(
     () =>
       adminService.drivers({
         page,
         per_page: DEFAULT_PER_PAGE,
-        ...(status ? { status } : {}),
+        ...(status && !onlyDeleted ? { status } : {}),
         ...(licenseType ? { license_type: licenseType } : {}),
         ...(search ? { search } : {}),
+        ...(onlyDeleted ? { only_deleted: true } : {}),
       }),
-    [page, status, licenseType, search],
+    [page, status, licenseType, search, onlyDeleted],
   );
 
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -147,6 +154,7 @@ export function DriversPage() {
   const [isSaving, setIsSaving] = useState(false);
 
   const [toDelete, setToDelete] = useState<Driver | null>(null);
+  const [restoringId, setRestoringId] = useState<number | null>(null);
   const [statusUpdatingId, setStatusUpdatingId] = useState<number | null>(null);
 
   const updateParams = (changes: Record<string, string | null>) => {
@@ -267,14 +275,29 @@ export function DriversPage() {
     if (!toDelete) return;
 
     await adminService.deleteDriver(toDelete.id);
-    notify.success('Chauffeur supprimé.');
+    notify.success('Chauffeur désactivé.');
 
     setToDelete(null);
     await request.reload();
   };
 
+  const handleRestore = async (driver: Driver) => {
+    setRestoringId(driver.id);
+
+    try {
+      await adminService.restoreDriver(driver.id);
+      notify.success(`${fullName(driver)} a été réactivé.`);
+      await request.reload();
+    } catch (cause) {
+      notify.apiError(cause, "Le chauffeur n'a pas pu être réactivé.");
+    } finally {
+      setRestoringId(null);
+    }
+  };
+
   const drivers = request.data?.data ?? [];
-  const hasFilters = status !== null || licenseType !== null || search !== '';
+  const hasFilters =
+    status !== null || licenseType !== null || search !== '' || onlyDeleted;
 
   return (
     <div className="space-y-6">
@@ -318,17 +341,20 @@ export function DriversPage() {
           </Button>
         </form>
 
-        <div className="w-44">
-          <SearchableSelect<DriverStatus>
-            options={STATUS_OPTIONS}
-            value={status}
-            onValueChange={(next) => updateParams({ status: next })}
-            placeholder="Tous les statuts"
-            emptyMessage="Aucun statut."
-            clearable
-            aria-label="Filtrer par statut"
-          />
-        </div>
+        {/* Filtre statut — masqué quand on affiche seulement les désactivés */}
+        {!onlyDeleted && (
+          <div className="w-44">
+            <SearchableSelect<DriverStatus>
+              options={STATUS_OPTIONS}
+              value={status}
+              onValueChange={(next) => updateParams({ status: next })}
+              placeholder="Tous les statuts"
+              emptyMessage="Aucun statut."
+              clearable
+              aria-label="Filtrer par statut"
+            />
+          </div>
+        )}
 
         <div className="w-56">
           <SearchableSelect<string>
@@ -342,13 +368,39 @@ export function DriversPage() {
           />
         </div>
 
+        {/* Toggle "Désactivés seulement" */}
+        <button
+          type="button"
+          onClick={() =>
+            updateParams({
+              only_deleted: onlyDeleted ? null : '1',
+              status: null,
+            })
+          }
+          className={[
+            'flex items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors',
+            onlyDeleted
+              ? 'border-destructive bg-destructive/10 text-destructive'
+              : 'border-border text-muted-foreground hover:bg-accent/50',
+          ].join(' ')}
+          aria-pressed={onlyDeleted}
+        >
+          <UserXIcon className="size-4" />
+          Désactivés
+        </button>
+
         {hasFilters ? (
           <Button
             variant="ghost"
             size="sm"
             onClick={() => {
               setSearchDraft('');
-              updateParams({ status: null, license_type: null, search: null });
+              updateParams({
+                status: null,
+                license_type: null,
+                search: null,
+                only_deleted: null,
+              });
             }}
           >
             <XIcon />
@@ -375,20 +427,25 @@ export function DriversPage() {
         />
       ) : drivers.length === 0 ? (
         <EmptyState
-          title="Aucun chauffeur"
+          title={onlyDeleted ? 'Aucun chauffeur désactivé' : 'Aucun chauffeur'}
           description={
             hasFilters
               ? 'Aucun chauffeur ne correspond à ces critères.'
               : 'Enregistrez un chauffeur pour pouvoir le placer sur une mission.'
           }
-          icon={UsersIcon}
+          icon={onlyDeleted ? UserXIcon : UsersIcon}
           action={
             hasFilters ? (
               <Button
                 variant="outline"
                 onClick={() => {
                   setSearchDraft('');
-                  updateParams({ status: null, license_type: null, search: null });
+                  updateParams({
+                    status: null,
+                    license_type: null,
+                    search: null,
+                    only_deleted: null,
+                  });
                 }}
               >
                 Réinitialiser les filtres
@@ -416,87 +473,131 @@ export function DriversPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {drivers.map((driver) => (
-                  <TableRow key={driver.id}>
-                    <TableCell>
-                      <span className="font-medium">
-                        {fullName(driver)}
-                      </span>
-                      <a
-                        href={telHref(driver.phone) ?? undefined}
-                        className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground hover:underline"
-                      >
-                        <PhoneIcon className="size-3" />
-                        {formatPhone(driver.phone)}
-                      </a>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex flex-wrap gap-1">
-                        {driver.license_types.length === 0 ? (
-                          <span className="text-xs text-muted-foreground">—</span>
-                        ) : (
-                          driver.license_types.map((license) => (
-                            <Badge
-                              key={license}
-                              variant="outline"
-                              className="text-[0.7rem]"
+                {drivers.map((driver) => {
+                  const isDeleted = !!driver.deleted_at;
+                  const isRestoring = restoringId === driver.id;
+
+                  return (
+                    <TableRow
+                      key={driver.id}
+                      className={isDeleted ? 'opacity-60' : undefined}
+                    >
+                      <TableCell>
+                        <div className="flex items-center gap-2">
+                          <div>
+                            <span className="font-medium">{fullName(driver)}</span>
+                            {isDeleted && (
+                              <Badge
+                                variant="destructive"
+                                className="ml-2 text-[0.65rem]"
+                              >
+                                <UserXIcon className="mr-1 size-2.5" />
+                                Désactivé
+                              </Badge>
+                            )}
+                            <a
+                              href={telHref(driver.phone) ?? undefined}
+                              className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground hover:underline"
                             >
-                              <IdCardIcon className="size-3" />
-                              {license}
-                            </Badge>
-                          ))
+                              <PhoneIcon className="size-3" />
+                              {formatPhone(driver.phone)}
+                            </a>
+                          </div>
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex flex-wrap gap-1">
+                          {driver.license_types.length === 0 ? (
+                            <span className="text-xs text-muted-foreground">—</span>
+                          ) : (
+                            driver.license_types.map((license) => (
+                              <Badge
+                                key={license}
+                                variant="outline"
+                                className="text-[0.7rem]"
+                              >
+                                <IdCardIcon className="size-3" />
+                                {license}
+                              </Badge>
+                            ))
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell className="tabular-nums text-muted-foreground">
+                        {driver.experience_years === null ||
+                        driver.experience_years === undefined
+                          ? '—'
+                          : `${driver.experience_years} an(s)`}
+                      </TableCell>
+                      <TableCell className="tabular-nums text-muted-foreground">
+                        {driver.assignments_count === undefined
+                          ? '—'
+                          : formatNumber(driver.assignments_count)}
+                      </TableCell>
+                      <TableCell>
+                        {isDeleted ? (
+                          <span className="text-sm text-muted-foreground">—</span>
+                        ) : (
+                          <div className="flex w-44 items-center gap-2">
+                            <SearchableSelect<DriverStatus>
+                              options={STATUS_OPTIONS}
+                              value={driver.status}
+                              onValueChange={(next) => {
+                                if (next) void handleStatusChange(driver, next);
+                              }}
+                              placeholder="Statut"
+                              emptyMessage="Aucun statut."
+                              disabled={statusUpdatingId === driver.id}
+                              aria-label={`Statut de ${fullName(driver)}`}
+                            />
+                            {statusUpdatingId === driver.id ? <Spinner /> : null}
+                          </div>
                         )}
-                      </div>
-                    </TableCell>
-                    <TableCell className="tabular-nums text-muted-foreground">
-                      {driver.experience_years === null ||
-                      driver.experience_years === undefined
-                        ? '—'
-                        : `${driver.experience_years} an(s)`}
-                    </TableCell>
-                    <TableCell className="tabular-nums text-muted-foreground">
-                      {driver.assignments_count === undefined
-                        ? '—'
-                        : formatNumber(driver.assignments_count)}
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex w-44 items-center gap-2">
-                        <SearchableSelect<DriverStatus>
-                          options={STATUS_OPTIONS}
-                          value={driver.status}
-                          onValueChange={(next) => {
-                            if (next) void handleStatusChange(driver, next);
-                          }}
-                          placeholder="Statut"
-                          emptyMessage="Aucun statut."
-                          disabled={statusUpdatingId === driver.id}
-                          aria-label={`Statut de ${fullName(driver)}`}
-                        />
-                        {statusUpdatingId === driver.id ? <Spinner /> : null}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex items-center justify-end gap-1">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          aria-label="Modifier"
-                          onClick={() => openEdit(driver)}
-                        >
-                          <PencilIcon />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          aria-label="Supprimer"
-                          onClick={() => setToDelete(driver)}
-                        >
-                          <Trash2Icon />
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex items-center justify-end gap-1">
+                          {isDeleted ? (
+                            /* Bouton Réactiver */
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              aria-label="Réactiver ce chauffeur"
+                              disabled={isRestoring}
+                              onClick={() => void handleRestore(driver)}
+                              className="gap-1.5"
+                            >
+                              {isRestoring ? (
+                                <Spinner />
+                              ) : (
+                                <RotateCcwIcon className="size-3.5" />
+                              )}
+                              Réactiver
+                            </Button>
+                          ) : (
+                            <>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                aria-label="Modifier"
+                                onClick={() => openEdit(driver)}
+                              >
+                                <PencilIcon />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                aria-label="Désactiver"
+                                onClick={() => setToDelete(driver)}
+                              >
+                                <Trash2Icon />
+                              </Button>
+                            </>
+                          )}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
               </TableBody>
             </Table>
           </div>
@@ -676,15 +777,15 @@ export function DriversPage() {
         onOpenChange={(open) => {
           if (!open) setToDelete(null);
         }}
-        title="Supprimer ce chauffeur ?"
+        title="Désactiver ce chauffeur ?"
         description={
           toDelete
-            ? `${fullName(toDelete)} sera retiré du vivier. Si des missions lui sont rattachées, passez-le plutôt en « Indisponible ».`
+            ? `${fullName(toDelete)} sera désactivé. Son historique de missions est conservé. Vous pourrez le réactiver à tout moment.`
             : undefined
         }
-        confirmLabel="Supprimer"
+        confirmLabel="Désactiver"
         destructive
-        icon={Trash2Icon}
+        icon={UserXIcon}
         onConfirm={handleDelete}
       />
     </div>

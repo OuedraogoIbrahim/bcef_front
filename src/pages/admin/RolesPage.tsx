@@ -1,17 +1,10 @@
 /**
  * Rôles et permissions.
  *
- * Le rôle décide de tout : l'espace de connexion, ce qu'un compte peut publier
- * et le tarif de publication qui lui est appliqué. Les permissions sont la
- * granularité fine derrière ce rôle.
- *
- * ⚠️ `slug` est **obligatoire** à la création d'un rôle comme d'une permission,
- * et unique en base — c'est lui que le code interroge, jamais le libellé.
- * ⚠️ `POST /v1/admin/roles/{id}/permissions` **remplace** la totalité des
- * permissions du rôle : la matrice envoie donc toujours la sélection complète.
- * ⚠️ Le rôle `admin` est protégé côté backend : sa suppression revient en 422.
- * ⚠️ Une permission n'a pas de description côté API (le backend ne valide que
- * `name` et `slug`) : le champ n'est pas proposé.
+ * Les rôles système (créés par le seeder) sont entièrement protégés : ils ne
+ * peuvent pas être modifiés, supprimés ni reconfigurés. Les permissions sont
+ * également en lecture seule (sources du seeder).
+ * Seuls les rôles personnalisés créés par l'admin sont mutables.
  */
 
 import { useState } from 'react';
@@ -42,7 +35,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { FieldGroup } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -56,16 +48,15 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { Textarea } from '@/components/ui/textarea';
 import { useAsync } from '@/hooks/use-async';
-import { getValidationErrors } from '@/lib/api-client';
 import { ROLE_LABEL } from '@/lib/constants';
 import { notify } from '@/lib/notify';
 import { adminService } from '@/services/admin.service';
 import type { Permission, Role, RoleSlug } from '@/types/models';
-
-/** Rôle que le backend refuse de supprimer. */
-const PROTECTED_ROLE_SLUG = 'admin';
+import { isSystemRole } from '@/types/auth';
+import { FieldGroup } from '@/components/ui/field';
+import { Textarea } from '@/components/ui/textarea';
+import { getValidationErrors } from '@/lib/api-client';
 
 /**
  * Regroupement des permissions par verbe d'action, pour rendre la matrice
@@ -107,12 +98,6 @@ interface RoleForm {
 
 const EMPTY_ROLE_FORM: RoleForm = { name: '', slug: '', description: '' };
 
-interface PermissionForm {
-  name: string;
-  slug: string;
-}
-
-const EMPTY_PERMISSION_FORM: PermissionForm = { name: '', slug: '' };
 
 function ListSkeleton() {
   return (
@@ -147,13 +132,7 @@ export function RolesPage() {
   const [isSyncing, setIsSyncing] = useState(false);
 
   /* --- Permissions --------------------------------------------------------- */
-  const [editingPermission, setEditingPermission] = useState<Permission | null>(null);
-  const [isPermissionFormOpen, setIsPermissionFormOpen] = useState(false);
-  const [permissionForm, setPermissionForm] =
-    useState<PermissionForm>(EMPTY_PERMISSION_FORM);
-  const [permissionErrors, setPermissionErrors] = useState<Record<string, string[]>>({});
-  const [isSavingPermission, setIsSavingPermission] = useState(false);
-  const [permissionToDelete, setPermissionToDelete] = useState<Permission | null>(null);
+  // Les permissions sont en lecture seule (issues du seeder système).
 
   const roles = rolesRequest.data ?? [];
   const permissions = permissionsRequest.data ?? [];
@@ -279,78 +258,8 @@ export function RolesPage() {
     }
   };
 
-  /* --- Permissions : formulaire -------------------------------------------- */
-  const openPermissionCreate = () => {
-    setEditingPermission(null);
-    setPermissionForm(EMPTY_PERMISSION_FORM);
-    setPermissionErrors({});
-    setIsPermissionFormOpen(true);
-  };
-
-  const openPermissionEdit = (permission: Permission) => {
-    setEditingPermission(permission);
-    setPermissionForm({ name: permission.name, slug: permission.slug });
-    setPermissionErrors({});
-    setIsPermissionFormOpen(true);
-  };
-
-  const handlePermissionNameChange = (value: string) =>
-    setPermissionForm((previous) => ({
-      ...previous,
-      name: value,
-      slug:
-        editingPermission || previous.slug !== slugify(previous.name)
-          ? previous.slug
-          : slugify(value),
-    }));
-
-  const handleSubmitPermission = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (isSavingPermission) return;
-
-    setPermissionErrors({});
-    setIsSavingPermission(true);
-
-    const payload = {
-      name: permissionForm.name.trim(),
-      slug: permissionForm.slug.trim(),
-    };
-
-    try {
-      if (editingPermission) {
-        await adminService.updatePermission(editingPermission.id, payload);
-        notify.success('Permission mise à jour.');
-      } else {
-        await adminService.createPermission(payload);
-        notify.success('Permission créée.');
-      }
-
-      setIsPermissionFormOpen(false);
-      await permissionsRequest.reload();
-      await rolesRequest.reload();
-    } catch (cause) {
-      setPermissionErrors(getValidationErrors(cause));
-      notify.apiError(cause, "La permission n'a pas pu être enregistrée.");
-    } finally {
-      setIsSavingPermission(false);
-    }
-  };
-
-  const handleDeletePermission = async () => {
-    if (!permissionToDelete) return;
-
-    await adminService.deletePermission(permissionToDelete.id);
-    notify.success('Permission supprimée.');
-
-    setPermissionToDelete(null);
-    await permissionsRequest.reload();
-    await rolesRequest.reload();
-  };
-
   const isRoleFormValid =
     roleForm.name.trim() !== '' && roleForm.slug.trim() !== '';
-  const isPermissionFormValid =
-    permissionForm.name.trim() !== '' && permissionForm.slug.trim() !== '';
 
   return (
     <div className="space-y-6">
@@ -363,9 +272,19 @@ export function RolesPage() {
         <LockIcon />
         <AlertTitle>Les slugs sont le contrat</AlertTitle>
         <AlertDescription>
-          Le code du site s'appuie sur les slugs (`admin`, `vehicle_seller`,
-          `manage_payments`…), jamais sur les libellés. Renommer un rôle est sans
-          risque ; changer son slug coupe l'accès des comptes concernés.
+          Le code du site s'appuie sur les slugs (<code>admin</code>, <code>vehicle_seller</code>…),
+          jamais sur les libellés. Renommer un rôle est sans risque ; changer son slug coupe
+          l'accès des comptes concernés.
+        </AlertDescription>
+      </Alert>
+
+      <Alert variant="destructive">
+        <ShieldIcon />
+        <AlertTitle>Rôles système protégés</AlertTitle>
+        <AlertDescription>
+          Les 5 rôles créés par le seeder (<em>admin, vehicle_seller, appliance_seller,
+          transporter, client</em>) ne peuvent pas être modifiés, supprimés ni
+          reconfigurés. Cette restriction est appliquée côté serveur.
         </AlertDescription>
       </Alert>
 
@@ -427,15 +346,23 @@ export function RolesPage() {
                 </TableHeader>
                 <TableBody>
                   {roles.map((role) => {
-                    const isProtected = role.slug === PROTECTED_ROLE_SLUG;
+                    const isSystem = isSystemRole(role.slug);
 
                     return (
                       <TableRow key={role.id}>
                         <TableCell>
                           <div className="min-w-0">
-                            <span className="block truncate font-medium">
-                              {ROLE_LABEL[role.slug as RoleSlug] ?? role.name}
-                            </span>
+                            <div className="flex items-center gap-2">
+                              <span className="block truncate font-medium">
+                                {ROLE_LABEL[role.slug as RoleSlug] ?? role.name}
+                              </span>
+                              {isSystem && (
+                                <Badge variant="secondary" className="gap-1 shrink-0">
+                                  <LockIcon className="size-2.5" />
+                                  Système
+                                </Badge>
+                              )}
+                            </div>
                             {role.description ? (
                               <span className="block max-w-md truncate text-xs text-muted-foreground">
                                 {role.description}
@@ -464,31 +391,42 @@ export function RolesPage() {
                             <Button
                               variant="outline"
                               size="sm"
-                              onClick={() => openMatrix(role)}
+                              disabled={isSystem}
+                              onClick={() => !isSystem && openMatrix(role)}
+                              aria-label={
+                                isSystem
+                                  ? 'Les permissions des rôles système ne sont pas modifiables'
+                                  : 'Gérer les permissions'
+                              }
                             >
-                              <KeyRoundIcon />
+                              {isSystem ? <LockIcon /> : <KeyRoundIcon />}
                               Permissions
                             </Button>
                             <Button
                               variant="ghost"
                               size="icon"
-                              aria-label="Modifier"
-                              onClick={() => openRoleEdit(role)}
+                              aria-label={
+                                isSystem
+                                  ? 'Rôle système non modifiable'
+                                  : 'Modifier'
+                              }
+                              disabled={isSystem}
+                              onClick={() => !isSystem && openRoleEdit(role)}
                             >
-                              <PencilIcon />
+                              {isSystem ? <LockIcon /> : <PencilIcon />}
                             </Button>
                             <Button
                               variant="ghost"
                               size="icon"
                               aria-label={
-                                isProtected
-                                  ? 'Le rôle administrateur ne peut pas être supprimé'
+                                isSystem
+                                  ? 'Rôle système non supprimable'
                                   : 'Supprimer'
                               }
-                              disabled={isProtected}
-                              onClick={() => setRoleToDelete(role)}
+                              disabled={isSystem}
+                              onClick={() => !isSystem && setRoleToDelete(role)}
                             >
-                              {isProtected ? <LockIcon /> : <Trash2Icon />}
+                              {isSystem ? <LockIcon /> : <Trash2Icon />}
                             </Button>
                           </div>
                         </TableCell>
@@ -505,12 +443,14 @@ export function RolesPage() {
         {/* Permissions                                                     */}
         {/* ---------------------------------------------------------------- */}
         <TabsContent value="permissions" className="space-y-4 pt-4">
-          <div className="flex justify-end">
-            <Button onClick={openPermissionCreate}>
-              <PlusIcon />
-              Nouvelle permission
-            </Button>
-          </div>
+          <Alert>
+            <LockIcon />
+            <AlertTitle>Permissions en lecture seule</AlertTitle>
+            <AlertDescription>
+              Les permissions sont définies par le système et ne peuvent pas être
+              modifiées ni supprimées. Elles servent uniquement à composer les rôles.
+            </AlertDescription>
+          </Alert>
 
           {permissionsRequest.isLoading ? (
             <ListSkeleton />
@@ -531,14 +471,8 @@ export function RolesPage() {
           ) : permissions.length === 0 ? (
             <EmptyState
               title="Aucune permission"
-              description="Créez les permissions avant de composer vos rôles."
+              description="Aucune permission système trouvée."
               icon={KeyRoundIcon}
-              action={
-                <Button onClick={openPermissionCreate}>
-                  <PlusIcon />
-                  Nouvelle permission
-                </Button>
-              }
             />
           ) : (
             <div className="space-y-6">
@@ -553,7 +487,6 @@ export function RolesPage() {
                         <TableRow>
                           <TableHead>Permission</TableHead>
                           <TableHead>Slug</TableHead>
-                          <TableHead className="text-right">Actions</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -566,26 +499,6 @@ export function RolesPage() {
                               <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">
                                 {permission.slug}
                               </code>
-                            </TableCell>
-                            <TableCell>
-                              <div className="flex items-center justify-end gap-1">
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  aria-label="Modifier"
-                                  onClick={() => openPermissionEdit(permission)}
-                                >
-                                  <PencilIcon />
-                                </Button>
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  aria-label="Supprimer"
-                                  onClick={() => setPermissionToDelete(permission)}
-                                >
-                                  <Trash2Icon />
-                                </Button>
-                              </div>
                             </TableCell>
                           </TableRow>
                         ))}
@@ -765,74 +678,6 @@ export function RolesPage() {
       </Dialog>
 
       {/* ------------------------------------------------------------------ */}
-      {/* Formulaire permission                                             */}
-      {/* ------------------------------------------------------------------ */}
-      <Dialog open={isPermissionFormOpen} onOpenChange={setIsPermissionFormOpen}>
-        <DialogContent className="sm:max-w-md">
-          <form noValidate onSubmit={(event) => void handleSubmitPermission(event)}>
-            <DialogHeader>
-              <DialogTitle>
-                {editingPermission ? 'Modifier la permission' : 'Nouvelle permission'}
-              </DialogTitle>
-              <DialogDescription>
-                Le premier mot du slug détermine son regroupement à l'écran
-                (`manage_`, `publish_`, `view_`…).
-              </DialogDescription>
-            </DialogHeader>
-
-            <div className="py-4">
-              <FieldGroup>
-                <FormField label="Libellé" required error={permissionErrors.name}>
-                  {(control) => (
-                    <Input
-                      {...control}
-                      value={permissionForm.name}
-                      onChange={(event) =>
-                        handlePermissionNameChange(event.target.value)
-                      }
-                      placeholder="Gérer les paiements"
-                      disabled={isSavingPermission}
-                    />
-                  )}
-                </FormField>
-
-                <FormField label="Slug" required error={permissionErrors.slug}>
-                  {(control) => (
-                    <Input
-                      {...control}
-                      value={permissionForm.slug}
-                      onChange={(event) =>
-                        setPermissionForm((previous) => ({
-                          ...previous,
-                          slug: event.target.value,
-                        }))
-                      }
-                      placeholder="manage_payments"
-                      className="font-mono"
-                      disabled={isSavingPermission}
-                    />
-                  )}
-                </FormField>
-              </FieldGroup>
-            </div>
-
-            <DialogFooter>
-              <Button type="button" variant="outline" render={<DialogClose />}>
-                Annuler
-              </Button>
-              <Button
-                type="submit"
-                disabled={!isPermissionFormValid || isSavingPermission}
-              >
-                {isSavingPermission ? <Spinner /> : null}
-                {editingPermission ? 'Enregistrer' : 'Créer'}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* ------------------------------------------------------------------ */}
       {/* Suppressions                                                      */}
       {/* ------------------------------------------------------------------ */}
       <ConfirmDialog
@@ -852,22 +697,6 @@ export function RolesPage() {
         onConfirm={handleDeleteRole}
       />
 
-      <ConfirmDialog
-        open={permissionToDelete !== null}
-        onOpenChange={(open) => {
-          if (!open) setPermissionToDelete(null);
-        }}
-        title="Supprimer cette permission ?"
-        description={
-          permissionToDelete
-            ? `« ${permissionToDelete.name} » sera retirée de tous les rôles qui la portent.`
-            : undefined
-        }
-        confirmLabel="Supprimer"
-        destructive
-        icon={Trash2Icon}
-        onConfirm={handleDeletePermission}
-      />
     </div>
   );
 }

@@ -6,6 +6,11 @@
  * son back-office ouvert dans un onglet et un compte client dans un autre.
  * Au montage, la session persistée est revalidée auprès de `auth/me` afin de
  * détecter un token révoqué et de rafraîchir `has_lifetime_access`.
+ *
+ * Cas particulier du compte désactivé : l'API répond 403 `ACCOUNT_DEACTIVATED`
+ * à toutes les requêtes, y compris pour une personne déjà connectée. La session
+ * n'est alors pas purgée — `isDeactivated` bascule, les gardes de route
+ * affichent l'écran de compte suspendu et la déconnexion y reste possible.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -22,14 +27,15 @@ import {
   saveUser,
   setActiveSpace,
 } from '@/lib/auth-storage';
-import { isApiError } from '@/lib/api-client';
+import { isAccountDeactivatedError, isApiError } from '@/lib/api-client';
+import { onAccountDeactivated } from '@/lib/session-events';
 import type {
   AuthSpace,
   ChangePasswordPayload,
   LoginCredentials,
   RegisterPayload,
 } from '@/types/auth';
-import { SPACE_ROLES, toRoleSlugs } from '@/types/auth';
+import { isNonSystemRole, SPACE_ROLES, toPermissionSlugs, toRoleSlugs } from '@/types/auth';
 import type { RoleSlug, User } from '@/types/models';
 
 interface AuthState {
@@ -54,7 +60,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // La session locale sert d'affichage optimiste ; on la revalide juste après.
   const [isLoading, setIsLoading] = useState<boolean>(() => Boolean(getActiveSpace()));
 
+  /**
+   * Espace dont le compte a été désactivé côté serveur. Mémorisé par espace et
+   * non par un simple booléen : un onglet peut porter une session admin encore
+   * valide pendant qu'un token client désactivé traîne dans le stockage.
+   */
+  const [deactivatedSpace, setDeactivatedSpace] = useState<AuthSpace | null>(null);
+
   const revalidated = useRef(false);
+
+  // N'importe quelle requête de l'application peut révéler la désactivation :
+  // l'intercepteur HTTP la signale ici, sans purger la session.
+  useEffect(
+    () =>
+      onAccountDeactivated((space) => {
+        setDeactivatedSpace(space);
+      }),
+    [],
+  );
 
   useEffect(() => {
     if (revalidated.current) return;
@@ -71,9 +94,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .then((user) => {
         saveUser(space, user);
         setState((current) => ({ ...current, user }));
+        setDeactivatedSpace((current) => (current === space ? null : current));
       })
       .catch((error: unknown) => {
-        // 401/403 : token révoqué ou compte désactivé → on purge.
+        // Compte désactivé : on conserve volontairement la session pour que
+        // l'écran dédié s'affiche et permette une déconnexion propre.
+        // L'intercepteur a déjà basculé `deactivatedSpace`.
+        if (isAccountDeactivatedError(error)) return;
+
+        // 401 ou autre 403 : token révoqué ou droits retirés → on purge.
         const status = isApiError(error) ? error.response?.status : undefined;
         if (status === 401 || status === 403) {
           clearSession(space);
@@ -98,6 +127,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       saveSession(space, response.token, response.user);
       setState({ space, user: response.user, token: response.token });
+      // Le backend refuse déjà la connexion d'un compte désactivé : arriver ici
+      // signifie qu'il a été réactivé.
+      setDeactivatedSpace((current) => (current === space ? null : current));
       setIsLoading(false);
 
       return response.user;
@@ -110,6 +142,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     saveSession('client', response.token, response.user);
     setState({ space: 'client', user: response.user, token: response.token });
+    setDeactivatedSpace((current) => (current === 'client' ? null : current));
     setIsLoading(false);
 
     return response.user;
@@ -127,6 +160,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       clearSession(target);
+      setDeactivatedSpace((current) => (current === target ? null : current));
 
       if (target === state.space) {
         setState(EMPTY_STATE);
@@ -170,10 +204,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return state.space ? SPACE_ROLES[state.space] : [];
   }, [state.user, state.space]);
 
+  const permissions = useMemo<string[]>(() => {
+    return toPermissionSlugs(state.user?.roles);
+  }, [state.user]);
+
   const hasRole = useCallback(
     (...candidates: (RoleSlug | string)[]) =>
-      candidates.some((candidate) => roles.includes(candidate)),
+      candidates.some((candidate) => {
+        if (roles.includes(candidate)) return true;
+        // Un rôle personnalisé non-système dispose de l'accès à l'espace administration
+        if (candidate === 'admin' && roles.some(isNonSystemRole)) return true;
+        return false;
+      }),
     [roles],
+  );
+
+  const hasPermission = useCallback(
+    (...candidates: string[]) => {
+      // L'administrateur général possède toutes les permissions
+      if (roles.includes('admin')) return true;
+      if (!candidates.length) return true;
+      return candidates.some((candidate) => permissions.includes(candidate));
+    },
+    [roles, permissions],
   );
 
   const value = useMemo<AuthContextValue>(
@@ -183,8 +236,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       token: state.token,
       roles,
       role: roles[0] ?? null,
+      permissions,
       isLoading,
       isAuthenticated: Boolean(state.token && state.user),
+      // Seule la désactivation de l'espace courant concerne l'écran affiché.
+      isDeactivated: Boolean(state.space && deactivatedSpace === state.space),
       hasLifetimeAccess: Boolean(state.user?.has_lifetime_access),
       isClient: state.space === 'client',
       isProvider: state.space === 'provider',
@@ -196,11 +252,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       refreshUser,
       setUser,
       hasRole,
+      hasPermission,
     }),
     [
       state,
       roles,
+      permissions,
       isLoading,
+      deactivatedSpace,
       login,
       register,
       logout,
@@ -208,6 +267,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       refreshUser,
       setUser,
       hasRole,
+      hasPermission,
     ],
   );
 

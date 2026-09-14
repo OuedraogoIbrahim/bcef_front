@@ -56,7 +56,7 @@ export function RouteError() {
           <RotateCwIcon />
           Recharger
         </Button>
-        <Button size="sm" render={<Link to={paths.home} />}>
+        <Button size="sm" nativeButton={false} render={<Link to={paths.home} />}>
           Retour à l'accueil
         </Button>
       </div>

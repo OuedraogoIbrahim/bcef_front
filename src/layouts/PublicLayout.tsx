@@ -1,10 +1,11 @@
 /**
- * Coquille de l'espace public : en-tête de navigation, contenu et pied de page.
+ * Coquille des pages communes : en-tête de navigation, contenu et pied de page.
  *
- * L'en-tête est contextuel — un visiteur anonyme voit les appels à l'action
- * « Se connecter » / « Devenir fournisseur », un client connecté retrouve son
- * menu de compte et, s'il n'a pas encore l'accès à vie, le rappel de
- * l'activation qui débloque les coordonnées des fournisseurs.
+ * Ces pages exigent désormais une session (`RequireAuth`) : l'en-tête ne
+ * s'adresse donc plus à un visiteur anonyme. Il est contextuel à l'espace —
+ * un client retrouve son menu de compte et, sans accès à vie, le rappel de
+ * l'activation qui débloque les coordonnées des fournisseurs ; un fournisseur
+ * ou un administrateur dispose d'un raccourci vers son propre espace.
  */
 
 import { useEffect, useState } from 'react';
@@ -75,8 +76,8 @@ export function PublicLayout() {
 
   const showClientMenu = isAuthenticated && isClient;
 
-  // Un admin ou un fournisseur déjà connecté ne doit pas se voir proposer
-  // « Se connecter » : l'en-tête public le renvoie vers son propre espace.
+  // Ces pages n'étant plus atteignables sans session, il n'y a plus d'appel à
+  // « Se connecter » : l'en-tête renvoie chaque espace vers son accueil.
   const backOfficeHome =
     isAuthenticated && !isClient
       ? isAdmin
@@ -129,21 +130,7 @@ export function PublicLayout() {
               <Button size="sm" render={<Link to={backOfficeHome} />}>
                 Mon espace
               </Button>
-            ) : (
-              <>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="hidden sm:inline-flex"
-                  render={<Link to={paths.becomeProvider} />}
-                >
-                  Devenir fournisseur
-                </Button>
-                <Button size="sm" render={<Link to={paths.login} />}>
-                  Se connecter
-                </Button>
-              </>
-            )}
+            ) : null}
 
             <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
               <SheetTrigger
@@ -187,12 +174,6 @@ export function PublicLayout() {
                     className="rounded-md px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
                   >
                     Devenir fournisseur
-                  </NavLink>
-                  <NavLink
-                    to={paths.contact}
-                    className="rounded-md px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
-                  >
-                    Contact
                   </NavLink>
                 </nav>
               </SheetContent>

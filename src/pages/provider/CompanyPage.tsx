@@ -412,8 +412,10 @@ export function CompanyPage() {
           </section>
 
           <Button type="submit" size="lg" disabled={!complete || isSaving}>
-            {isSaving ? <Spinner /> : <SaveIcon />}
-            {company ? 'Enregistrer les modifications' : 'Créer mon profil'}
+            <span style={{ display: 'contents' }}>
+              {isSaving ? <Spinner /> : <SaveIcon />}
+            </span>
+            <span>{company ? 'Enregistrer les modifications' : 'Créer mon profil'}</span>
           </Button>
         </form>
 
@@ -458,8 +460,10 @@ export function CompanyPage() {
               disabled={isUploading || !company}
               onClick={() => fileInput.current?.click()}
             >
-              {isUploading ? <Spinner /> : <UploadIcon />}
-              {logoUrl ? 'Changer le logo' : 'Ajouter un logo'}
+              <span style={{ display: 'contents' }}>
+                {isUploading ? <Spinner /> : <UploadIcon />}
+              </span>
+              <span>{logoUrl ? 'Changer le logo' : 'Ajouter un logo'}</span>
             </Button>
 
             <p className="text-xs text-muted-foreground">

@@ -10,15 +10,17 @@ import type { Currency } from './api';
 /* -------------------------------------------------------------------------- */
 
 /**
- * Slugs de rôles. `rental` est accepté par les routes provider du backend
- * mais n'est pas encore semé par RolePermissionSeeder.
+ * Slugs de rôles, tels que semés par RolePermissionSeeder.
+ *
+ * Il n'existe pas de rôle « loueur » : les offres de location sont publiées
+ * par l'administration (permission `publish_rental`) pour le compte de BCEF ou
+ * d'un partenaire loueur.
  */
 export type RoleSlug =
   | 'admin'
   | 'vehicle_seller'
   | 'appliance_seller'
   | 'transporter'
-  | 'rental'
   | 'client';
 
 /** Rôles autorisés à se connecter sur l'espace fournisseur. */
@@ -26,7 +28,6 @@ export const PROVIDER_ROLES: RoleSlug[] = [
   'vehicle_seller',
   'appliance_seller',
   'transporter',
-  'rental',
 ];
 
 export interface Permission {
@@ -233,7 +234,7 @@ export interface ManualPaymentInstructions {
   method?: string;
   orange_number?: string | null;
   account_name?: string | null;
-  reference: string;
+  reference?: string | null;
   note?: string | null;
 }
 
@@ -247,7 +248,9 @@ export type PaymentInitiation =
       mode: 'gateway';
       amount?: string | number;
       currency?: Currency;
-      payment_url: string;
+      payment_url?: string;
+      user_phone?: string;
+      method?: string;
       data?: Payment;
       listing?: { id: number; title: string; fee: string | number };
     }
@@ -305,6 +308,23 @@ export interface Driver {
   created_at?: string;
   updated_at?: string;
   deleted_at?: string | null;
+}
+
+/**
+ * Chauffeur tel que servi par `GET /v1/client/drivers` (page /chauffeurs).
+ *
+ * Vue restreinte du vivier : `internal_notes` et le plan de charge ne sortent
+ * jamais côté client, et le téléphone vaut `null` tant que l'accès à vie n'est
+ * pas réglé — d'où `contact_info_locked`, qui distingue « pas de numéro
+ * renseigné » de « numéro masqué ».
+ */
+export interface PublicDriver
+  extends Omit<
+    Driver,
+    'phone' | 'internal_notes' | 'assignments_count' | 'deleted_at'
+  > {
+  phone: string | null;
+  contact_info_locked?: boolean;
 }
 
 export type AssignmentType = 'rental_mission' | 'company_hiring';
@@ -377,8 +397,14 @@ export interface AdminDocument {
   updated_at?: string;
 }
 
+/**
+ * Cycle de vie d'une assignation, tel que la base le stocke :
+ * `sent` (transmis, réponse attendue) → `submitted` (réponse déposée) →
+ * `approved` ou `rejected`. Un rejet ramène la main au fournisseur, qui
+ * redépose une réponse et repasse donc par `submitted`.
+ */
 export type DocumentAssignmentStatus =
-  | 'pending'
+  | 'sent'
   | 'submitted'
   | 'approved'
   | 'rejected';
@@ -388,7 +414,7 @@ export interface DocumentAssignment {
   document_id: number;
   user_id: number;
   status: DocumentAssignmentStatus;
-  response_note?: string | null;
+  response_notes?: string | null;
   response_file_path?: string | null;
   rejection_reason?: string | null;
   responded_at?: string | null;

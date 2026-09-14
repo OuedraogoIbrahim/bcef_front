@@ -26,6 +26,12 @@ export interface AuthContextValue {
   /** Vrai tant que la session persistée n'a pas été revalidée auprès de l'API. */
   isLoading: boolean;
   isAuthenticated: boolean;
+  /**
+   * Le compte a été désactivé par l'administrateur : la session est conservée
+   * mais l'API refuse toute donnée. Les gardes de route redirigent alors vers
+   * l'écran de compte suspendu.
+   */
+  isDeactivated: boolean;
   /** Le client a réglé l'accès à vie : les coordonnées lui sont visibles. */
   hasLifetimeAccess: boolean;
 
@@ -43,7 +49,12 @@ export interface AuthContextValue {
   /** Met à jour l'utilisateur en mémoire et dans le stockage local. */
   setUser: (user: User) => void;
 
+  /** Slugs de permissions accordées à l'utilisateur (dérivées de ses rôles). */
+  permissions: string[];
+
   hasRole: (...roles: (RoleSlug | string)[]) => boolean;
+  /** Vérifie si l'utilisateur possède au moins une des permissions spécifiées. */
+  hasPermission: (...permissions: string[]) => boolean;
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null);

@@ -6,17 +6,25 @@
  *    bootstrap/app.php côté backend.
  *  - Trois espaces cohabitent (client, fournisseur, admin) : le token injecté
  *    est déduit du préfixe de l'URL appelée, ce qui évite d'envoyer un token
- *    admin sur une route client et inversement.
+ *    admin sur une route client et inversement. Le catalogue (`client/*` en
+ *    lecture) est ouvert aux trois espaces : à défaut de token client, on
+ *    retombe sur celui de la session active pour qu'un fournisseur ou un
+ *    administrateur connecté puisse le consulter.
  *  - Un 401 purge la session de l'espace concerné et renvoie vers son login,
  *    en mémorisant l'URL d'origine pour y revenir après reconnexion.
+ *  - Un 403 `ACCOUNT_DEACTIVATED` ne purge rien : la session reste en place et
+ *    le provider d'authentification bascule l'application sur son écran de
+ *    compte suspendu.
  */
 
 import axios, { AxiosError, AxiosHeaders } from 'axios';
 import type { AxiosInstance, AxiosRequestConfig, InternalAxiosRequestConfig } from 'axios';
 
-import { clearSession, getToken } from './auth-storage';
+import { clearSession, getActiveSpace, getToken } from './auth-storage';
+import { emitAccountDeactivated } from './session-events';
 import type { AuthSpace } from '@/types/auth';
 import { SPACE_LOGIN_PATH } from '@/types/auth';
+import { API_ERROR_CODE } from '@/types/api';
 import type { ApiErrorBody } from '@/types/api';
 
 const API_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:8000').replace(/\/+$/, '');
@@ -48,8 +56,8 @@ export const apiClient: AxiosInstance = axios.create({
 
 /**
  * Déduit l'espace à partir du chemin appelé : `/admin/...`, `/provider/...`
- * ou `/client/...`. Par défaut, l'espace client (routes publiques du catalogue,
- * où un éventuel token client débloque les coordonnées fournisseur).
+ * ou `/client/...`. Par défaut, l'espace client (routes du catalogue, où le
+ * token client débloque les coordonnées fournisseur).
  */
 export function resolveSpaceFromUrl(url?: string): AuthSpace {
   if (!url) return 'client';
@@ -59,6 +67,26 @@ export function resolveSpaceFromUrl(url?: string): AuthSpace {
   if (path.startsWith('admin/')) return 'admin';
   if (path.startsWith('provider/')) return 'provider';
   return 'client';
+}
+
+/**
+ * Espace dont le token sera réellement envoyé.
+ *
+ * Le catalogue vit sous le préfixe `client/` mais n'est plus consultable sans
+ * compte : un fournisseur ou un administrateur connecté n'a pas de token
+ * client, on lui envoie donc celui de sa session active. Le repli ne s'applique
+ * qu'à l'espace client — un appel `admin/*` ne doit jamais partir avec un token
+ * fournisseur.
+ */
+function resolveEffectiveSpace(config: InternalAxiosRequestConfig): AuthSpace {
+  if (config.space) return config.space;
+
+  const space = resolveSpaceFromUrl(config.url);
+  if (space !== 'client' || getToken(space)) return space;
+
+  const active = getActiveSpace();
+
+  return active && getToken(active) ? active : space;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -77,7 +105,11 @@ apiClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   }
 
   if (!config.skipAuth) {
-    const space = config.space ?? resolveSpaceFromUrl(config.url);
+    // Figé sur la requête : l'intercepteur de réponse doit purger l'espace
+    // dont le token a effectivement été refusé.
+    const space = resolveEffectiveSpace(config);
+    config.space = space;
+
     const token = getToken(space);
 
     if (token) {
@@ -91,7 +123,7 @@ apiClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
 });
 
 /* -------------------------------------------------------------------------- */
-/* Intercepteur de réponse : gestion centralisée du 401                       */
+/* Intercepteur de réponse : 401 et compte désactivé                          */
 /* -------------------------------------------------------------------------- */
 
 /** Évite les redirections en rafale quand plusieurs requêtes échouent ensemble. */
@@ -103,11 +135,21 @@ apiClient.interceptors.response.use(
     const config = error.config;
     const status = error.response?.status;
 
+    if (config && status === 403 && isAccountDeactivatedError(error)) {
+      // Compte désactivé pendant la session : on garde volontairement le token
+      // pour que l'écran dédié puisse s'afficher (et proposer une déconnexion
+      // propre) au lieu d'une redirection anonyme vers le login.
+      const space = config.space ?? resolveSpaceFromUrl(config.url);
+      emitAccountDeactivated(space);
+
+      return Promise.reject(error);
+    }
+
     if (status === 401 && config && !config.skipAuthRedirect) {
       const space = config.space ?? resolveSpaceFromUrl(config.url);
 
-      // Une route publique du catalogue ne doit pas expulser un visiteur :
-      // on se contente de purger un token devenu invalide.
+      // Un appel effectué sans token (visiteur) ne doit pas déclencher de
+      // redirection : on se contente de purger un token devenu invalide.
       const wasAuthenticated = Boolean(getToken(space));
       clearSession(space);
 
@@ -136,6 +178,23 @@ apiClient.interceptors.response.use(
 
 export function isApiError(error: unknown): error is AxiosError<ApiErrorBody> {
   return axios.isAxiosError(error);
+}
+
+/** Code métier renvoyé par l'API, quand elle en fournit un. */
+export function getErrorCode(error: unknown): string | undefined {
+  return isApiError(error) ? error.response?.data?.code : undefined;
+}
+
+/**
+ * Le compte existe et son token est valide, mais l'administrateur l'a
+ * désactivé : l'application doit afficher son écran de compte suspendu.
+ */
+export function isAccountDeactivatedError(error: unknown): boolean {
+  return (
+    isApiError(error) &&
+    error.response?.status === 403 &&
+    error.response?.data?.code === API_ERROR_CODE.accountDeactivated
+  );
 }
 
 /** Erreurs de validation Laravel (422), sous forme `{ champ: [messages] }`. */

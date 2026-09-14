@@ -212,8 +212,10 @@ export function RegisterPage() {
         </Field>
 
         <Button type="submit" size="lg" disabled={action.isPending || !accepted}>
-          {action.isPending ? <Spinner /> : null}
-          Créer mon compte
+          <span style={{ display: 'contents' }}>
+            {action.isPending ? <Spinner /> : null}
+          </span>
+          <span>Créer mon compte</span>
         </Button>
       </FieldGroup>
 

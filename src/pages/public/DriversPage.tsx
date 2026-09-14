@@ -1,215 +1,361 @@
 /**
- * Vitrine « Chauffeurs professionnels ».
+ * Chauffeurs professionnels — liste filtrable.
  *
- * Le vivier de chauffeurs est un référentiel interne : aucune route publique ne
- * l'expose et les affectations sont décidées par l'administration. La page est
- * donc éditoriale — elle explique le service et oriente vers la demande de
- * location ou vers le formulaire de contact pour une mise à disposition.
+ * Même patron que le catalogue (`CatalogPage`) : les filtres vivent dans la
+ * query string, une recherche est donc partageable et le retour arrière du
+ * navigateur fonctionne. Contrairement au catalogue, **tous** les filtres et le
+ * tri sont envoyés à l'API (`GET /v1/client/drivers`) — il n'y a pas de
+ * traitement local, donc pas d'écart entre le total annoncé et la page reçue.
+ *
+ * Le vivier reste géré par l'administration : cette page expose une vue
+ * réduite (ni notes internes, ni plan de charge) et le téléphone n'apparaît
+ * qu'aux comptes ayant réglé l'accès à vie.
+ *
+ * Par défaut, **tous** les statuts sont affichés : un chauffeur en mission
+ * reste une information utile, et masquer le vivier derrière un filtre par
+ * défaut donnerait une page vide sans expliquer pourquoi.
  */
 
-import { Link } from 'react-router-dom';
+import { useCallback, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
-  BriefcaseIcon,
-  CalendarClockIcon,
-  ClipboardCheckIcon,
-  IdCardIcon,
-  RouteIcon,
-  UsersIcon,
+  FilterIcon,
+  LockIcon,
+  SearchXIcon,
+  SlidersHorizontalIcon,
 } from 'lucide-react';
 
-import { Section, SectionHeading } from '@/components/shared/section';
+import { DataPagination } from '@/components/shared/data-pagination';
+import { DriverCard, DriverCardSkeleton } from '@/components/shared/driver-card';
+import { EmptyState } from '@/components/shared/empty-state';
+import { SearchableSelect } from '@/components/shared/searchable-select';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Separator } from '@/components/ui/separator';
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from '@/components/ui/sheet';
+import { Spinner } from '@/components/ui/spinner';
 import { useSettings } from '@/context/settings-context';
-import { LICENSE_TYPE_OPTIONS } from '@/lib/constants';
+import { useAsync } from '@/hooks/use-async';
+import {
+  DEFAULT_PER_PAGE,
+  DRIVER_SORT_OPTIONS,
+  DRIVER_STATUS_META,
+  DRIVER_STATUS_ORDER,
+  LICENSE_TYPE_OPTIONS,
+  licenseBadgeLabel,
+} from '@/lib/constants';
+import type { DriverSort } from '@/lib/constants';
+import { formatNumber } from '@/lib/format';
+import { catalogService } from '@/services/catalog.service';
 import { paths } from '@/routes/paths';
+import type { DriverStatus } from '@/types/models';
+import type { SelectOption } from '@/types/ui';
 
-/** Les deux formes de mise à disposition gérées par BCEF. */
-const FORMULAS = [
-  {
-    icon: RouteIcon,
-    title: 'Mission ponctuelle',
-    description:
-      "Un chauffeur affecté à un véhicule loué, pour un trajet ou une journée. Le chauffeur est inclus dans l'offre de location.",
-    action: { label: 'Demander un véhicule', to: paths.clientNewRentalRequest },
-  },
-  {
-    icon: BriefcaseIcon,
-    title: 'Mise à disposition entreprise',
-    description:
-      'Un chauffeur détaché auprès de votre société pour une période déterminée. Les modalités sont établies au cas par cas.',
-    action: { label: 'Nous contacter', to: paths.contact },
-  },
-];
+import { DriverFilters, hasActiveFilters } from './driver-filters';
+import type { DriverFilterState } from './driver-filters';
 
-const CHECKS = [
-  {
-    icon: IdCardIcon,
-    title: 'Permis et identité vérifiés',
-    description:
-      'Catégorie de permis, validité et pièce d’identité contrôlées avant l’entrée au vivier.',
-  },
-  {
-    icon: ClipboardCheckIcon,
-    title: 'Expérience évaluée',
-    description:
-      'Années de conduite et type de véhicules maîtrisés consignés dans le dossier du chauffeur.',
-  },
-  {
-    icon: CalendarClockIcon,
-    title: 'Disponibilité suivie',
-    description:
-      'Chaque chauffeur est marqué disponible, en mission ou indisponible : aucune double affectation.',
-  },
-];
+const SORT_OPTIONS: SelectOption<DriverSort>[] = DRIVER_SORT_OPTIONS.map((option) => ({
+  value: option.value,
+  label: option.label,
+}));
+
+/** Lit l'état des filtres depuis la query string. */
+function readFilters(params: URLSearchParams): DriverFilterState {
+  const status = params.get('statut');
+  const license = params.get('permis');
+  const sort = params.get('tri') as DriverSort | null;
+
+  return {
+    search: params.get('search') ?? '',
+    status:
+      status && DRIVER_STATUS_ORDER.includes(status as DriverStatus)
+        ? (status as DriverStatus)
+        : null,
+    licenseType:
+      license && LICENSE_TYPE_OPTIONS.some((option) => option.value === license)
+        ? license
+        : null,
+    sort: sort && SORT_OPTIONS.some((option) => option.value === sort) ? sort : 'name_asc',
+  };
+}
+
+/** Réécrit la query string, en omettant les valeurs par défaut. */
+function writeFilters(state: DriverFilterState, page: number): URLSearchParams {
+  const params = new URLSearchParams();
+
+  if (state.search.trim()) params.set('search', state.search.trim());
+  if (state.status) params.set('statut', state.status);
+  if (state.licenseType) params.set('permis', state.licenseType);
+  if (state.sort !== 'name_asc') params.set('tri', state.sort);
+  if (page > 1) params.set('page', String(page));
+
+  return params;
+}
 
 export function DriversPage() {
   const { platformName, supportEmail } = useSettings();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  const filters = useMemo(() => readFilters(searchParams), [searchParams]);
+  const page = Number(searchParams.get('page') ?? '1') || 1;
+
+  const drivers = useAsync(
+    (signal) =>
+      catalogService.drivers(
+        {
+          search: filters.search.trim() || undefined,
+          status: filters.status ?? undefined,
+          license_type: filters.licenseType ?? undefined,
+          sort: filters.sort,
+          page,
+          per_page: DEFAULT_PER_PAGE,
+        },
+        signal,
+      ),
+    [filters.search, filters.status, filters.licenseType, filters.sort, page],
+  );
+
+  /** Applique un correctif de filtre et revient page 1. */
+  const patchFilters = useCallback(
+    (patch: Partial<DriverFilterState>) => {
+      setSearchParams(writeFilters({ ...filters, ...patch }, 1), { replace: true });
+    },
+    [filters, setSearchParams],
+  );
+
+  const resetFilters = useCallback(() => {
+    setSearchParams(new URLSearchParams(), { replace: true });
+  }, [setSearchParams]);
+
+  const goToPage = useCallback(
+    (next: number) => {
+      setSearchParams(writeFilters(filters, next));
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [filters, setSearchParams],
+  );
+
+  const paginator = drivers.data;
+  const results = paginator?.data ?? [];
+  const filtersActive = hasActiveFilters(filters);
+  const unlockMessage = paginator?.contact_unlock_message;
+
+  const panel = (
+    <DriverFilters
+      value={filters}
+      onChange={patchFilters}
+      onReset={resetFilters}
+      showSort={false}
+    />
+  );
 
   return (
-    <>
+    <div className="mx-auto max-w-7xl px-4 py-8">
       {/* ------------------------------------------------------------------ */}
-      {/* Bandeau                                                           */}
+      {/* Bandeau court                                                     */}
       {/* ------------------------------------------------------------------ */}
-      <Section width="wide" className="pb-0">
-        <div className="relative overflow-hidden rounded-2xl border bg-muted/50 px-6 py-10 sm:px-10 sm:py-14">
-          <div
-            aria-hidden
-            className="absolute -bottom-24 -right-12 size-64 rounded-full bg-brand/10 blur-3xl"
-          />
-          <div className="relative max-w-2xl space-y-4">
-            <Badge variant="secondary" className="gap-1.5">
-              <UsersIcon className="size-3" />
-              Chauffeurs professionnels
-            </Badge>
-            <h1 className="font-heading text-3xl font-semibold tracking-tight text-balance sm:text-4xl">
-              Des chauffeurs qualifiés, affectés par {platformName}
-            </h1>
-            <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">
-              Nous constituons et suivons un vivier de chauffeurs vérifiés.
-              L'affectation est décidée par notre équipe selon le véhicule, le
-              trajet et la durée de la mission.
-            </p>
-            <div className="flex flex-wrap gap-2 pt-1">
-              <Button render={<Link to={paths.rentals} />}>
-                Louer avec chauffeur
-              </Button>
-              <Button variant="outline" render={<Link to={paths.contact} />}>
-                Parler à un conseiller
-              </Button>
-            </div>
-          </div>
-        </div>
-      </Section>
+      <div className="mb-6 space-y-2">
+        <h1 className="font-heading text-2xl font-semibold tracking-tight sm:text-3xl">
+          Chauffeurs professionnels
+        </h1>
+        <p className="text-sm text-muted-foreground">
+          {drivers.isLoading
+            ? 'Chargement du vivier…'
+            : paginator
+              ? `${formatNumber(paginator.total)} chauffeur${paginator.total > 1 ? 's' : ''} vérifié${paginator.total > 1 ? 's' : ''} par ${platformName} — permis et identité contrôlés avant l'entrée au vivier.`
+              : 'Vivier indisponible'}
+        </p>
+      </div>
 
-      {/* ------------------------------------------------------------------ */}
-      {/* Formules                                                          */}
-      {/* ------------------------------------------------------------------ */}
-      <Section width="wide">
-        <SectionHeading
-          eyebrow="Deux formules"
-          title="Selon la durée de votre besoin"
-          description="Une mission de location est réservée en ligne ; une mise à disposition longue durée passe par nos conseillers."
-        />
-        <div className="grid gap-4 sm:grid-cols-2">
-          {FORMULAS.map((formula) => (
-            <div
-              key={formula.title}
-              className="flex flex-col gap-3 rounded-xl border bg-card p-6"
-            >
-              <span className="grid size-10 place-items-center rounded-xl bg-brand-muted text-brand-foreground">
-                <formula.icon className="size-5" />
-              </span>
-              <h3 className="font-heading text-base font-semibold">
-                {formula.title}
-              </h3>
-              <p className="flex-1 text-sm leading-relaxed text-muted-foreground">
-                {formula.description}
-              </p>
-              <Button
-                variant="outline"
-                size="sm"
-                className="self-start"
-                render={<Link to={formula.action.to} />}
-              >
-                {formula.action.label}
-              </Button>
-            </div>
-          ))}
-        </div>
-      </Section>
-
-      {/* ------------------------------------------------------------------ */}
-      {/* Contrôles                                                         */}
-      {/* ------------------------------------------------------------------ */}
-      <Section width="wide" muted>
-        <SectionHeading
-          centered
-          eyebrow="Sélection"
-          title="Ce que nous vérifions avant d'intégrer un chauffeur"
-        />
-        <div className="grid gap-4 sm:grid-cols-3">
-          {CHECKS.map((check) => (
-            <div key={check.title} className="rounded-xl border bg-card p-5">
-              <span className="mb-3 grid size-10 place-items-center rounded-xl bg-primary/10 text-primary">
-                <check.icon className="size-5" />
-              </span>
-              <h3 className="font-heading text-sm font-semibold">{check.title}</h3>
-              <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-                {check.description}
-              </p>
-            </div>
-          ))}
-        </div>
-
-        <div className="mt-8 rounded-xl border bg-card p-6">
-          <h3 className="font-heading text-sm font-semibold">
-            Catégories de permis couvertes
-          </h3>
-          <p className="mt-1.5 text-xs text-muted-foreground">
-            Précisez la catégorie attendue dans votre demande : nous affectons un
-            chauffeur titulaire du permis correspondant.
+      {/* Invitation à activer, quand les téléphones sont masqués. */}
+      {unlockMessage ? (
+        <div className="mb-6 flex flex-wrap items-center gap-3 rounded-xl border border-dashed bg-brand-muted/40 px-4 py-3">
+          <LockIcon className="size-4 shrink-0 text-brand-foreground" />
+          <p className="min-w-0 flex-1 text-xs leading-relaxed text-muted-foreground">
+            {unlockMessage}
           </p>
-          <div className="mt-4 flex flex-wrap gap-2">
-            {LICENSE_TYPE_OPTIONS.map((license) => (
-              <Badge key={license.value} variant="outline" className="font-normal">
-                {license.label}
-              </Badge>
-            ))}
-          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            render={
+              <Link
+                to={`${paths.clientActivate}?redirect=${encodeURIComponent(paths.drivers)}`}
+              />
+            }
+          >
+            Activer mon accès
+          </Button>
         </div>
-      </Section>
+      ) : null}
+
+      <div className="flex gap-8">
+        {/* Colonne de filtres — desktop uniquement. */}
+        <aside className="hidden w-64 shrink-0 lg:block">
+          <div className="sticky top-24 space-y-5">
+            <div className="flex items-center gap-2">
+              <SlidersHorizontalIcon className="size-4 text-muted-foreground" />
+              <h2 className="text-sm font-semibold">Filtrer</h2>
+            </div>
+            <Separator />
+            {panel}
+          </div>
+        </aside>
+
+        <div className="min-w-0 flex-1">
+          {/* Barre d'outils : filtres mobiles, pastilles actives, tri. */}
+          <div className="mb-5 flex flex-wrap items-center gap-2">
+            <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
+              <SheetTrigger
+                render={
+                  <Button variant="outline" size="sm" className="lg:hidden">
+                    <FilterIcon />
+                    Filtrer
+                    {filtersActive ? (
+                      <Badge variant="secondary" className="ml-1 h-5 px-1.5">
+                        Actif
+                      </Badge>
+                    ) : null}
+                  </Button>
+                }
+              />
+              <SheetContent side="left" className="w-[88vw] max-w-sm overflow-y-auto">
+                <SheetHeader>
+                  <SheetTitle>Filtrer les chauffeurs</SheetTitle>
+                </SheetHeader>
+                <div className="px-4 pb-6">{panel}</div>
+              </SheetContent>
+            </Sheet>
+
+            {filters.status ? (
+              <Badge variant="secondary" className="h-7 gap-1 px-2">
+                {DRIVER_STATUS_META[filters.status].label}
+                <button
+                  type="button"
+                  onClick={() => patchFilters({ status: null })}
+                  className="ml-0.5 text-muted-foreground hover:text-foreground"
+                  aria-label="Afficher tous les statuts"
+                >
+                  ×
+                </button>
+              </Badge>
+            ) : null}
+
+            {filters.licenseType ? (
+              <Badge variant="secondary" className="h-7 gap-1 px-2">
+                {licenseBadgeLabel(filters.licenseType)}
+                <button
+                  type="button"
+                  onClick={() => patchFilters({ licenseType: null })}
+                  className="ml-0.5 text-muted-foreground hover:text-foreground"
+                  aria-label="Retirer le filtre de permis"
+                >
+                  ×
+                </button>
+              </Badge>
+            ) : null}
+
+            <div className="ml-auto flex items-center gap-2">
+              {drivers.isRefreshing ? (
+                <Spinner className="size-4 text-muted-foreground" />
+              ) : null}
+              <SearchableSelect<DriverSort>
+                options={SORT_OPTIONS}
+                value={filters.sort}
+                onValueChange={(sort) => patchFilters({ sort: sort ?? 'name_asc' })}
+                clearable={false}
+                aria-label="Trier les chauffeurs"
+                className="w-44"
+              />
+            </div>
+          </div>
+
+          {drivers.isLoading ? (
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              {Array.from({ length: 6 }).map((_, index) => (
+                <DriverCardSkeleton key={index} />
+              ))}
+            </div>
+          ) : drivers.error ? (
+            <EmptyState
+              icon={SearchXIcon}
+              title="Vivier indisponible"
+              description={drivers.error}
+              action={
+                <Button size="sm" onClick={() => void drivers.reload()}>
+                  Réessayer
+                </Button>
+              }
+            />
+          ) : results.length === 0 ? (
+            <EmptyState
+              icon={SearchXIcon}
+              title="Aucun chauffeur ne correspond"
+              description={
+                filtersActive
+                  ? 'Élargissez votre recherche en retirant un ou plusieurs filtres.'
+                  : 'Aucun chauffeur n’est référencé pour le moment.'
+              }
+              action={
+                filtersActive ? (
+                  <Button variant="outline" size="sm" onClick={resetFilters}>
+                    Réinitialiser les filtres
+                  </Button>
+                ) : null
+              }
+            />
+          ) : (
+            <>
+              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                {results.map((driver) => (
+                  <DriverCard key={driver.id} driver={driver} />
+                ))}
+              </div>
+
+              {paginator ? (
+                <DataPagination
+                  className="mt-8"
+                  currentPage={paginator.current_page}
+                  lastPage={paginator.last_page}
+                  total={paginator.total}
+                  from={paginator.from}
+                  to={paginator.to}
+                  onPageChange={goToPage}
+                  disabled={drivers.isRefreshing}
+                  itemLabel="chauffeurs"
+                />
+              ) : null}
+            </>
+          )}
+        </div>
+      </div>
 
       {/* ------------------------------------------------------------------ */}
       {/* Chauffeurs — candidature                                          */}
       {/* ------------------------------------------------------------------ */}
-      <Section width="narrow">
-        <div className="rounded-2xl border border-dashed bg-brand-muted/40 p-6 text-center sm:p-8">
-          <h2 className="font-heading text-xl font-semibold tracking-tight">
-            Vous êtes chauffeur professionnel ?
-          </h2>
-          <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
-            Les candidatures sont enregistrées par notre équipe. Envoyez votre
-            profil, votre catégorie de permis et vos disponibilités à{' '}
-            <a
-              href={`mailto:${supportEmail}`}
-              className="font-medium text-foreground underline underline-offset-4"
-            >
-              {supportEmail}
-            </a>
-            .
-          </p>
-          <Button
-            variant="outline"
-            size="sm"
-            className="mt-4"
-            render={<Link to={paths.contact} />}
+      <div className="mt-12 rounded-2xl border border-dashed bg-brand-muted/40 p-6 text-center sm:p-8">
+        <h2 className="font-heading text-xl font-semibold tracking-tight">
+          Vous êtes chauffeur professionnel ?
+        </h2>
+        <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
+          Les candidatures sont enregistrées par notre équipe. Envoyez votre
+          profil, votre catégorie de permis et vos disponibilités à{' '}
+          <a
+            href={`mailto:${supportEmail}`}
+            className="font-medium text-foreground underline underline-offset-4"
           >
-            Formulaire de contact
-          </Button>
-        </div>
-      </Section>
-    </>
+            {supportEmail}
+          </a>
+          .
+        </p>
+      </div>
+    </div>
   );
 }
 

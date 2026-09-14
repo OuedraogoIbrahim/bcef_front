@@ -15,6 +15,10 @@
  *
  * ⚠️ `GET /v1/provider/documents` renvoie un paginator brut mais n'accepte
  * aucun paramètre de page : la pagination n'est donc pas exposée ici.
+ *
+ * ⚠️ Nommage aligné sur la base : le statut initial est `sent` (et non
+ * `pending`) et le champ de note `response_notes`, au pluriel. L'API valide sur
+ * ces noms exacts.
  */
 
 import { useState } from 'react';
@@ -33,6 +37,7 @@ import { FormField } from '@/components/shared/form-field';
 import { PageHeader } from '@/components/shared/page-header';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -48,7 +53,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { useAsync } from '@/hooks/use-async';
 import { getValidationErrors, storageUrl } from '@/lib/api-client';
-import { KYC_FILE_RULES } from '@/lib/constants';
+import { DOCUMENT_RESPONSE_FILE_RULES } from '@/lib/constants';
 import { formatDateTime, formatFileSize } from '@/lib/format';
 import { notify } from '@/lib/notify';
 import { providerService } from '@/services/provider.service';
@@ -68,6 +73,17 @@ function ListSkeleton() {
   );
 }
 
+/**
+ * Une réponse est-elle attendue sur ce document ?
+ *
+ * `requires_response` est absent quand la relation `document` n'est pas
+ * chargée : on suppose alors qu'une réponse est attendue plutôt que de masquer
+ * le bouton — mieux vaut une action inutile qu'un fournisseur bloqué.
+ */
+function expectsResponse(assignment: DocumentAssignment): boolean {
+  return assignment.document?.requires_response !== false;
+}
+
 export function DocumentsPage() {
   const request = useAsync(() => providerService.documents(), []);
   const assignments = request.data?.data ?? [];
@@ -81,7 +97,7 @@ export function DocumentsPage() {
 
   const openResponse = (assignment: DocumentAssignment) => {
     setResponding(assignment);
-    setNote(assignment.response_note ?? '');
+    setNote(assignment.response_notes ?? '');
     setFile(null);
     setFieldErrors({});
   };
@@ -98,9 +114,9 @@ export function DocumentsPage() {
     event.target.value = '';
     if (!selected) return;
 
-    if (selected.size > KYC_FILE_RULES.maxSizeBytes) {
+    if (selected.size > DOCUMENT_RESPONSE_FILE_RULES.maxSizeBytes) {
       notify.error(
-        `Fichier trop volumineux (${formatFileSize(KYC_FILE_RULES.maxSizeBytes)} maximum).`,
+        `Fichier trop volumineux (${formatFileSize(DOCUMENT_RESPONSE_FILE_RULES.maxSizeBytes)} maximum).`,
       );
       return;
     }
@@ -121,7 +137,7 @@ export function DocumentsPage() {
       // La note d'abord : c'est elle qui porte le sens de la réponse.
       if (trimmed !== '') {
         await providerService.respondToDocument(responding.id, {
-          response_note: trimmed,
+          response_notes: trimmed,
         });
       }
 
@@ -152,8 +168,11 @@ export function DocumentsPage() {
     }
   };
 
+  // `sent` est l'état posé par l'API à l'affectation : le document est arrivé,
+  // la réponse reste à déposer. Les rejets ont leur propre alerte, sans quoi ils
+  // seraient comptés deux fois.
   const pendingCount = assignments.filter(
-    (assignment) => assignment.status === 'pending',
+    (assignment) => assignment.status === 'sent' && expectsResponse(assignment),
   ).length;
   const rejectedCount = assignments.filter(
     (assignment) => assignment.status === 'rejected',
@@ -225,8 +244,8 @@ export function DocumentsPage() {
               ? storageUrl(assignment.response_file_path)
               : null;
             const needsResponse =
-              assignment.document?.requires_response !== false &&
-              (assignment.status === 'pending' || assignment.status === 'rejected');
+              expectsResponse(assignment) &&
+              (assignment.status === 'sent' || assignment.status === 'rejected');
 
             return (
               <li
@@ -245,7 +264,14 @@ export function DocumentsPage() {
                         : ''}
                     </p>
                   </div>
-                  <StatusBadge kind="document" status={assignment.status} withDot />
+                  {/* Un document informatif reste à `sent` indéfiniment : le
+                      badge de workflow y annoncerait une réponse attendue qui
+                      ne viendra jamais. */}
+                  {expectsResponse(assignment) ? (
+                    <StatusBadge kind="document" status={assignment.status} withDot />
+                  ) : (
+                    <Badge variant="secondary">Pour information</Badge>
+                  )}
                 </div>
 
                 {assignment.document?.description ? (
@@ -268,11 +294,11 @@ export function DocumentsPage() {
                   </p>
                 ) : null}
 
-                {assignment.response_note ? (
+                {assignment.response_notes ? (
                   <div className="space-y-1 rounded-lg border border-dashed bg-muted/30 p-3">
                     <p className="text-xs font-medium">Votre réponse</p>
                     <p className="text-xs leading-relaxed whitespace-pre-line text-muted-foreground">
-                      {assignment.response_note}
+                      {assignment.response_notes}
                     </p>
                   </div>
                 ) : null}
@@ -360,8 +386,8 @@ export function DocumentsPage() {
           <div className="space-y-5">
             <FormField
               label="Votre note"
-              description="Expliquez votre situation ou confirmez la prise en compte du document."
-              error={fieldErrors.response_note}
+              description="Expliquez votre situation ou confirmez la prise en compte du document (5 caractères minimum)."
+              error={fieldErrors.response_notes}
             >
               {(control) => (
                 <Textarea
@@ -377,7 +403,7 @@ export function DocumentsPage() {
 
             <FormField
               label="Pièce jointe"
-              description={`JPG, PNG, WebP ou PDF — ${formatFileSize(KYC_FILE_RULES.maxSizeBytes)} maximum.`}
+              description={`${DOCUMENT_RESPONSE_FILE_RULES.label} — ${formatFileSize(DOCUMENT_RESPONSE_FILE_RULES.maxSizeBytes)} maximum.`}
               error={fieldErrors.file}
             >
               {(control) => (
@@ -385,7 +411,7 @@ export function DocumentsPage() {
                   <input
                     {...control}
                     type="file"
-                    accept={KYC_FILE_RULES.accept}
+                    accept={DOCUMENT_RESPONSE_FILE_RULES.accept}
                     disabled={isSending}
                     onChange={handleFileSelect}
                     className="block w-full cursor-pointer rounded-md border bg-background text-sm file:mr-3 file:cursor-pointer file:border-0 file:bg-muted file:px-3 file:py-2 file:text-sm file:font-medium"
@@ -409,8 +435,10 @@ export function DocumentsPage() {
               disabled={!canSend || isSending}
               onClick={() => void handleSend()}
             >
-              {isSending ? <Spinner /> : <SendIcon />}
-              Transmettre
+              <span style={{ display: 'contents' }}>
+                {isSending ? <Spinner /> : <SendIcon />}
+              </span>
+              <span>Transmettre</span>
             </Button>
           </DialogFooter>
         </DialogContent>

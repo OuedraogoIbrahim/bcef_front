@@ -46,8 +46,10 @@ export interface AuthSession {
 /** Changement de mot de passe (les trois espaces). */
 export interface ChangePasswordPayload {
   current_password: string;
-  password: string;
-  password_confirmation: string;
+  password?: string;
+  password_confirmation?: string;
+  new_password?: string;
+  new_password_confirmation?: string;
 }
 
 /** Mise à jour du profil client. */
@@ -58,10 +60,27 @@ export interface UpdateProfilePayload {
   phone?: string;
 }
 
+/** Slugs des rôles système créés par le seeder — immuables. */
+export const SYSTEM_ROLE_SLUGS = [
+  'admin',
+  'vehicle_seller',
+  'appliance_seller',
+  'transporter',
+  'client',
+] as const;
+
+export function isSystemRole(slug: string): boolean {
+  return (SYSTEM_ROLE_SLUGS as readonly string[]).includes(slug);
+}
+
+export function isNonSystemRole(slug: string): boolean {
+  return !isSystemRole(slug);
+}
+
 /** Rôles admissibles par espace, utilisé par les gardes de route. */
 export const SPACE_ROLES: Record<AuthSpace, RoleSlug[]> = {
   client: ['client'],
-  provider: ['vehicle_seller', 'appliance_seller', 'transporter', 'rental'],
+  provider: ['vehicle_seller', 'appliance_seller', 'transporter'],
   admin: ['admin'],
 };
 
@@ -81,6 +100,29 @@ export function toRoleSlugs(
   return roles
     .map((role) => (typeof role === 'string' ? role : role?.slug))
     .filter((slug): slug is string => Boolean(slug));
+}
+
+/**
+ * Extrait l'ensemble des slugs de permissions d'un utilisateur depuis ses rôles hydratés.
+ */
+export function toPermissionSlugs(
+  roles: (RoleSlug | string | Role)[] | null | undefined,
+): string[] {
+  if (!roles?.length) return [];
+
+  const slugs = new Set<string>();
+
+  for (const role of roles) {
+    if (typeof role === 'object' && role !== null && Array.isArray(role.permissions)) {
+      for (const permission of role.permissions) {
+        if (permission?.slug) {
+          slugs.add(permission.slug);
+        }
+      }
+    }
+  }
+
+  return Array.from(slugs);
 }
 
 /** Route de login de chaque espace. */

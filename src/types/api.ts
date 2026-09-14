@@ -51,9 +51,30 @@ export interface ValidationErrorBody {
   errors: Record<string, string[]>;
 }
 
+/**
+ * Codes d'erreur métier renvoyés par l'API en plus du statut HTTP
+ * (voir `App\Support\ApiErrorCode` côté backend).
+ *
+ * Le statut seul est ambigu : un 403 peut être un rôle insuffisant comme un
+ * compte désactivé, deux situations qui n'appellent pas le même écran.
+ */
+export const API_ERROR_CODE = {
+  unauthenticated: 'UNAUTHENTICATED',
+  invalidCredentials: 'INVALID_CREDENTIALS',
+  /** Compte désactivé par l'administrateur : session conservée, accès refusé. */
+  accountDeactivated: 'ACCOUNT_DEACTIVATED',
+  /** Compte valide, mais rattaché à un autre espace de connexion. */
+  wrongSpace: 'WRONG_SPACE',
+  forbiddenRole: 'FORBIDDEN_ROLE',
+} as const;
+
+export type ApiErrorCode = (typeof API_ERROR_CODE)[keyof typeof API_ERROR_CODE];
+
 /** Corps d'erreur générique (401, 403, 404, 500...). */
 export interface ApiErrorBody {
   message: string;
+  /** Présent sur les refus d'authentification et d'autorisation. */
+  code?: ApiErrorCode | string;
   errors?: Record<string, string[]>;
 }
 

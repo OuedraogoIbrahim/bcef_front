@@ -1,10 +1,13 @@
 /**
  * Table de routage de l'application.
  *
- * Chaque espace est une branche : public (libre), client, fournisseur et admin
- * sont protégés par `ProtectedRoute`, les écrans de connexion par `GuestRoute`.
+ * Toute l'application est fermée : les pages communes (accueil, catalogue,
+ * pages d'information) passent par `RequireAuth`, les trois espaces métier par
+ * `ProtectedRoute`, et les écrans de connexion par `GuestRoute`. Seuls
+ * l'inscription, les trois logins et l'écran de compte désactivé s'affichent
+ * sans session.
  * Toutes les pages sont chargées à la demande — le back-office ne pèse rien
- * dans le bundle d'un visiteur du catalogue.
+ * dans le bundle d'un simple consultant du catalogue.
  */
 
 import { lazy, Suspense } from 'react';
@@ -16,7 +19,7 @@ import { PublicLayout } from '@/layouts/PublicLayout';
 import { ClientLayout } from '@/layouts/ClientLayout';
 import { ProviderLayout } from '@/layouts/ProviderLayout';
 import { AdminLayout } from '@/layouts/AdminLayout';
-import { ProtectedRoute, GuestRoute } from '@/routes/ProtectedRoute';
+import { ProtectedRoute, GuestRoute, RequireAuth } from '@/routes/ProtectedRoute';
 import { RouteError, RouteFallback } from '@/components/shared/route-fallback';
 import { paths } from '@/routes/paths';
 
@@ -31,11 +34,26 @@ function lazyPage(loader: () => Promise<{ default: ComponentType }>): ReactEleme
   );
 }
 
+/** Enveloppe une page du back-office avec la vérification de permission requise. */
+function adminPage(
+  loader: () => Promise<{ default: ComponentType }>,
+  permission?: string | string[],
+): ReactElement {
+  const page = lazyPage(loader);
+  if (!permission) return page;
+
+  return (
+    <ProtectedRoute space="admin" permission={permission}>
+      {page}
+    </ProtectedRoute>
+  );
+}
+
 /* -------------------------------------------------------------------------- */
-/* Public                                                                     */
+/* Pages communes — accessibles à tout compte connecté, quel que soit l'espace */
 /* -------------------------------------------------------------------------- */
 
-const publicRoutes = [
+const sharedRoutes = [
   { index: true, element: lazyPage(() => import('@/pages/public/HomePage')) },
   { path: paths.catalog, element: lazyPage(() => import('@/pages/public/CatalogPage')) },
   {
@@ -49,7 +67,6 @@ const publicRoutes = [
   },
   { path: paths.drivers, element: lazyPage(() => import('@/pages/public/DriversPage')) },
   { path: paths.about, element: lazyPage(() => import('@/pages/public/AboutPage')) },
-  { path: paths.contact, element: lazyPage(() => import('@/pages/public/ContactPage')) },
   {
     path: paths.becomeProvider,
     element: lazyPage(() => import('@/pages/public/BecomeProviderPage')),
@@ -78,10 +95,6 @@ const clientRoutes = [
   {
     path: paths.clientRentalRequests,
     element: lazyPage(() => import('@/pages/client/RentalRequestsPage')),
-  },
-  {
-    path: paths.clientNewRentalRequest,
-    element: lazyPage(() => import('@/pages/client/NewRentalRequestPage')),
   },
   {
     path: paths.clientProfile,
@@ -138,87 +151,87 @@ const providerRoutes = [
 /* -------------------------------------------------------------------------- */
 
 const adminRoutes = [
-  { index: true, element: lazyPage(() => import('@/pages/admin/DashboardPage')) },
+  { index: true, element: adminPage(() => import('@/pages/admin/DashboardPage')) },
   {
     path: paths.adminModeration,
-    element: lazyPage(() => import('@/pages/admin/ModerationPage')),
+    element: adminPage(() => import('@/pages/admin/ModerationPage'), 'validate_listings'),
   },
   {
     path: paths.adminKyc,
-    element: lazyPage(() => import('@/pages/admin/KycPage')),
+    element: adminPage(() => import('@/pages/admin/KycPage'), 'verify_identity'),
   },
   {
     path: paths.adminListings,
-    element: lazyPage(() => import('@/pages/admin/ListingsPage')),
+    element: adminPage(() => import('@/pages/admin/ListingsPage'), 'validate_listings'),
   },
   {
     path: paths.adminListingNew,
-    element: lazyPage(() => import('@/pages/admin/ListingFormPage')),
+    element: adminPage(() => import('@/pages/admin/ListingFormPage'), 'validate_listings'),
   },
   {
     path: `${paths.adminListings}/:id`,
-    element: lazyPage(() => import('@/pages/admin/ListingDetailPage')),
+    element: adminPage(() => import('@/pages/admin/ListingDetailPage'), 'validate_listings'),
   },
   {
     // Même formulaire que la création : la présence de `:id` bascule en édition.
     path: `${paths.adminListings}/:id/modifier`,
-    element: lazyPage(() => import('@/pages/admin/ListingFormPage')),
+    element: adminPage(() => import('@/pages/admin/ListingFormPage'), 'validate_listings'),
   },
   {
     path: paths.adminRentals,
-    element: lazyPage(() => import('@/pages/admin/RentalsPage')),
+    element: adminPage(() => import('@/pages/admin/RentalsPage'), 'publish_rental'),
   },
   {
     path: paths.adminRentalPartners,
-    element: lazyPage(() => import('@/pages/admin/RentalPartnersPage')),
+    element: adminPage(() => import('@/pages/admin/RentalPartnersPage'), 'manage_rental_partners'),
   },
   {
     path: paths.adminCategories,
-    element: lazyPage(() => import('@/pages/admin/CategoriesPage')),
+    element: adminPage(() => import('@/pages/admin/CategoriesPage'), 'manage_categories'),
   },
   {
     path: paths.adminDrivers,
-    element: lazyPage(() => import('@/pages/admin/DriversPage')),
+    element: adminPage(() => import('@/pages/admin/DriversPage'), 'manage_drivers'),
   },
   {
     path: paths.adminAssignments,
-    element: lazyPage(() => import('@/pages/admin/AssignmentsPage')),
+    element: adminPage(() => import('@/pages/admin/AssignmentsPage'), 'assign_drivers'),
   },
   {
     path: paths.adminDocuments,
-    element: lazyPage(() => import('@/pages/admin/DocumentsPage')),
+    element: adminPage(() => import('@/pages/admin/DocumentsPage'), 'send_documents'),
   },
   {
     path: paths.adminUsers,
-    element: lazyPage(() => import('@/pages/admin/UsersPage')),
+    element: adminPage(() => import('@/pages/admin/UsersPage'), 'manage_users'),
   },
   {
     path: paths.adminUserNew,
-    element: lazyPage(() => import('@/pages/admin/UserFormPage')),
+    element: adminPage(() => import('@/pages/admin/UserFormPage'), 'manage_users'),
   },
   {
     path: `${paths.adminUsers}/:id`,
-    element: lazyPage(() => import('@/pages/admin/UserDetailPage')),
+    element: adminPage(() => import('@/pages/admin/UserDetailPage'), 'manage_users'),
   },
   {
     path: paths.adminPayments,
-    element: lazyPage(() => import('@/pages/admin/PaymentsPage')),
+    element: adminPage(() => import('@/pages/admin/PaymentsPage'), 'manage_payments'),
   },
   {
     path: paths.adminRates,
-    element: lazyPage(() => import('@/pages/admin/RatesPage')),
+    element: adminPage(() => import('@/pages/admin/RatesPage'), 'manage_publication_rates'),
   },
   {
     path: paths.adminRoles,
-    element: lazyPage(() => import('@/pages/admin/RolesPage')),
+    element: adminPage(() => import('@/pages/admin/RolesPage'), 'manage_roles'),
   },
   {
     path: paths.adminSettings,
-    element: lazyPage(() => import('@/pages/admin/SettingsPage')),
+    element: adminPage(() => import('@/pages/admin/SettingsPage'), 'manage_settings'),
   },
   {
     path: paths.adminAuditLogs,
-    element: lazyPage(() => import('@/pages/admin/AuditLogsPage')),
+    element: adminPage(() => import('@/pages/admin/AuditLogsPage'), 'view_audit_logs'),
   },
 ];
 
@@ -294,20 +307,27 @@ export const router = createBrowserRouter([
   /* Back-office */
   {
     path: paths.adminHome,
-    element: <ProtectedRoute space="admin" roles={['admin']} />,
+    element: <ProtectedRoute space="admin" />,
     errorElement: <RouteError />,
     children: [{ element: <AdminLayout />, children: adminRoutes }],
+  },
+
+  /* Compte désactivé — hors de toute garde, sinon la redirection boucle. */
+  {
+    path: paths.accountDeactivated,
+    element: lazyPage(() => import('@/pages/AccountDeactivatedPage')),
+    errorElement: <RouteError />,
   },
 
   /* Anciennes adresses conservées par courtoisie. */
   { path: '/catalogue', element: <Navigate to={paths.catalog} replace /> },
 
-  /* Espace public — en dernier pour que son `*` ne capte pas les autres. */
+  /* Pages communes — en dernier pour que leur `*` ne capte pas les autres. */
   {
     path: paths.home,
-    element: <PublicLayout />,
+    element: <RequireAuth />,
     errorElement: <RouteError />,
-    children: publicRoutes,
+    children: [{ element: <PublicLayout />, children: sharedRoutes }],
   },
 ]);
 

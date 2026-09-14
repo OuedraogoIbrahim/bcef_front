@@ -13,15 +13,18 @@
  * `SettingSeeder`. Une clé inconnue s'affiche quand même, en saisie libre.
  */
 
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import type { ComponentType } from 'react';
 import {
   BuildingIcon,
   CoinsIcon,
+  ImageIcon,
   LifeBuoyIcon,
   SettingsIcon,
   SlidersHorizontalIcon,
+  Trash2Icon,
   TriangleAlertIcon,
+  UploadIcon,
   WalletIcon,
 } from 'lucide-react';
 
@@ -45,6 +48,7 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { useAsync } from '@/hooks/use-async';
 import { useSettings } from '@/context/settings-context';
+import { storageUrl } from '@/lib/api-client';
 import { formatPrice } from '@/lib/format';
 import { notify } from '@/lib/notify';
 import { adminService } from '@/services/admin.service';
@@ -74,6 +78,8 @@ const GROUPS: SettingGroup[] = [
     icon: WalletIcon,
     keys: [
       'payment_gateway_active',
+      'manual_payment_orange_number',
+      'manual_payment_account_name',
       'payment_orange_merchant_number',
       'payment_manual_instructions',
     ],
@@ -106,12 +112,14 @@ const GROUPS: SettingGroup[] = [
 /** Libellés courts : la description du backend sert de texte d'aide. */
 const KEY_LABEL: Record<string, string> = {
   payment_gateway_active: 'Passerelle de paiement automatique',
-  payment_orange_merchant_number: 'Numéro marchand Orange Money',
+  manual_payment_orange_number: 'Numéro marchand Orange Money (Paiement manuel)',
+  manual_payment_account_name: 'Nom du compte bénéficiaire (Paiement manuel)',
+  payment_orange_merchant_number: 'Numéro marchand Orange Money (Passerelle/Général)',
   payment_manual_instructions: 'Instructions de paiement manuel',
   client_lifetime_access_fee: 'Accès à vie client (FCFA)',
   currency: 'Devise',
   platform_name: 'Nom de la plateforme',
-  logo: 'Logo de la plateforme (URL ou chemin)',
+  logo: 'Logo officiel de la plateforme',
   support_phone: 'Téléphone du support',
   support_whatsapp: 'WhatsApp du support',
   support_email: 'E-mail du support',
@@ -143,6 +151,49 @@ export function SettingsPage() {
   /** Valeurs en cours d'édition, par clé. Absente = valeur enregistrée. */
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [savingKey, setSavingKey] = useState<string | null>(null);
+
+  /** Téléversement du logo officiel */
+  const logoInputRef = useRef<HTMLInputElement>(null);
+  const [isUploadingLogo, setIsUploadingLogo] = useState(false);
+
+  const handleLogoFile = async (file: File) => {
+    if (file.size > 2 * 1024 * 1024) {
+      notify.error('Image trop volumineuse (2 Mo maximum).');
+      return;
+    }
+
+    setIsUploadingLogo(true);
+    try {
+      const res = await adminService.uploadLogo(file);
+      const updated = (request.data ?? []).map((entry: Setting) =>
+        entry.key === 'logo' ? res.data : entry,
+      );
+      request.setData(updated);
+      void refreshSettings();
+      notify.success('Logo officiel mis à jour avec succès.');
+    } catch (cause) {
+      notify.apiError(cause, "Le logo n'a pas pu être téléversé.");
+    } finally {
+      setIsUploadingLogo(false);
+    }
+  };
+
+  const handleDeleteLogo = async () => {
+    setIsUploadingLogo(true);
+    try {
+      const res = await adminService.deleteLogo();
+      const updated = (request.data ?? []).map((entry: Setting) =>
+        entry.key === 'logo' ? (res.data ?? { ...entry, value: '' }) : entry,
+      );
+      request.setData(updated);
+      void refreshSettings();
+      notify.success('Logo officiel supprimé.');
+    } catch (cause) {
+      notify.apiError(cause, "Le logo n'a pas pu être supprimé.");
+    } finally {
+      setIsUploadingLogo(false);
+    }
+  };
 
   const settings = request.data ?? [];
   const byKey = new Map(settings.map((setting) => [setting.key, setting]));
@@ -219,6 +270,86 @@ export function SettingsPage() {
       );
     }
 
+    /* Logo officiel : Téléversement de fichier et prévisualisation --------- */
+    if (setting.key === 'logo') {
+      const logoSrc = storageUrl(setting.value);
+
+      return (
+        <div key={setting.key} className="space-y-3">
+          <div className="space-y-1">
+            <label className="text-sm font-medium leading-none">
+              {labelOf(setting)}
+            </label>
+            <p className="text-xs text-muted-foreground">
+              {setting.description ??
+                "Téléversez l'image du logo officiel (PNG, JPG, WebP ou SVG — 2 Mo maximum). Il s'affichera dans l'en-tête du site et sur tous les espaces."}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-4 rounded-xl border bg-muted/20 p-4">
+            <div className="flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-xl border bg-card p-2 shadow-xs">
+              {logoSrc ? (
+                <img
+                  src={logoSrc}
+                  alt="Logo officiel"
+                  className="max-h-full max-w-full object-contain"
+                />
+              ) : (
+                <ImageIcon className="size-8 text-muted-foreground/40" />
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <input
+                ref={logoInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                className="hidden"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = '';
+                  if (file) void handleLogoFile(file);
+                }}
+              />
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isUploadingLogo}
+                  onClick={() => logoInputRef.current?.click()}
+                >
+                  {isUploadingLogo ? <Spinner /> : <UploadIcon />}
+                  <span>{logoSrc ? 'Remplacer le logo' : 'Téléverser un logo'}</span>
+                </Button>
+
+                {logoSrc ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="text-destructive hover:text-destructive"
+                    disabled={isUploadingLogo}
+                    onClick={() => void handleDeleteLogo()}
+                  >
+                    <Trash2Icon />
+                    <span>Supprimer</span>
+                  </Button>
+                ) : null}
+              </div>
+
+              <p className="text-xs text-muted-foreground">
+                {logoSrc
+                  ? 'Logo configuré et actif sur la plateforme.'
+                  : 'Aucun logo téléversé (le sigle textuel « BCEF » est affiché par défaut).'}
+              </p>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     /* Texte long : zone multiligne. ---------------------------------------- */
     const isLongText = LONG_TEXT_KEYS.has(setting.key);
     const isInteger = setting.type === 'integer';
@@ -248,28 +379,11 @@ export function SettingsPage() {
                 value={currentValue}
                 onChange={(event) => setDraft(setting.key, event.target.value)}
                 className={isInteger ? 'tabular-nums' : undefined}
-                placeholder={setting.key === 'logo' ? 'https://... ou /logo.png' : undefined}
                 disabled={isSaving}
               />
             )
           }
         </FormField>
-
-        {setting.key === 'logo' && currentValue ? (
-          <div className="flex items-center gap-3 rounded-lg border bg-muted/40 p-2.5">
-            <span className="text-xs font-medium text-muted-foreground">Aperçu du logo :</span>
-            <div className="flex h-10 w-24 items-center justify-center rounded bg-background p-1 border">
-              <img
-                src={currentValue}
-                alt="Aperçu du logo"
-                className="max-h-full max-w-full object-contain"
-                onError={(e) => {
-                  (e.target as HTMLElement).style.display = 'none';
-                }}
-              />
-            </div>
-          </div>
-        ) : null}
 
         <div className="flex items-center justify-between gap-3">
           <span className="font-mono text-xs text-muted-foreground">

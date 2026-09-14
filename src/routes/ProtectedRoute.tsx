@@ -1,12 +1,21 @@
 /**
- * Garde de route par espace et par rôle.
+ * Gardes de route.
  *
+ * `RequireAuth` : accès réservé aux comptes connectés, quel que soit l'espace.
+ * Toute page de l'application en dépend — seuls les écrans de connexion,
+ * d'inscription et les pages d'erreur restent atteignables sans session.
+ *
+ * `ProtectedRoute` : en plus, exige un espace précis et éventuellement un rôle.
  * Trois cas :
  *  - session absente → redirection vers le login de l'espace, avec `?redirect=`
  *    pour revenir sur la page demandée après connexion ;
  *  - session d'un autre espace (un admin qui ouvre une URL fournisseur) →
  *    même traitement, la session courante n'est pas purgée ;
  *  - rôle insuffisant → page « accès refusé ».
+ *
+ * Dans les deux cas, un compte désactivé en cours de session est dérouté vers
+ * l'écran dédié plutôt que vers le login : sa session reste valide côté
+ * navigateur, c'est le serveur qui refuse les données.
  */
 
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
@@ -27,6 +36,10 @@ export interface ProtectedRouteProps {
    * l'espace sont admis.
    */
   roles?: (RoleSlug | string)[];
+  /**
+   * Permission(s) requise(s). Si spécifié, l'utilisateur doit posséder au moins une de ces permissions.
+   */
+  permission?: string | string[];
   children?: ReactNode;
 }
 
@@ -39,8 +52,44 @@ function FullPageLoader() {
   );
 }
 
-export function ProtectedRoute({ space, roles, children }: ProtectedRouteProps) {
-  const { isAuthenticated, isLoading, space: activeSpace, hasRole } = useAuth();
+/**
+ * Garde minimale : il faut être connecté, peu importe l'espace.
+ *
+ * Sert les pages communes (accueil, catalogue, pages d'information) désormais
+ * fermées aux visiteurs anonymes. Sans session, on renvoie vers la connexion
+ * client : c'est l'entrée par défaut de la plateforme, les deux autres espaces
+ * restent accessibles depuis les liens du pied de page.
+ */
+export function RequireAuth({ children }: { children?: ReactNode }) {
+  const { isAuthenticated, isLoading, isDeactivated } = useAuth();
+  const location = useLocation();
+
+  if (isLoading) {
+    return <FullPageLoader />;
+  }
+
+  if (!isAuthenticated) {
+    const redirect = encodeURIComponent(`${location.pathname}${location.search}`);
+
+    return <Navigate to={`${paths.login}?redirect=${redirect}`} replace />;
+  }
+
+  if (isDeactivated) {
+    return <Navigate to={paths.accountDeactivated} replace />;
+  }
+
+  return children ? <>{children}</> : <Outlet />;
+}
+
+export function ProtectedRoute({ space, roles, permission, children }: ProtectedRouteProps) {
+  const {
+    isAuthenticated,
+    isLoading,
+    isDeactivated,
+    space: activeSpace,
+    hasRole,
+    hasPermission,
+  } = useAuth();
   const location = useLocation();
 
   // Tant que la session persistée n'est pas revalidée, on évite un aller-retour
@@ -55,10 +104,24 @@ export function ProtectedRoute({ space, roles, children }: ProtectedRouteProps) 
     return <Navigate to={`${SPACE_LOGIN_PATH[space]}?redirect=${redirect}`} replace />;
   }
 
+  // Avant le contrôle de rôle : un compte désactivé n'a plus accès aux données,
+  // ses droits ne sont donc plus la question.
+  if (isDeactivated) {
+    return <Navigate to={paths.accountDeactivated} replace />;
+  }
+
   const allowed = roles ?? SPACE_ROLES[space];
 
   if (allowed.length > 0 && !hasRole(...allowed)) {
     return <Navigate to={paths.forbidden} replace />;
+  }
+
+  // Contrôle de permission si spécifiée
+  if (permission) {
+    const required = Array.isArray(permission) ? permission : [permission];
+    if (!hasPermission(...required)) {
+      return <Navigate to={paths.forbidden} replace />;
+    }
   }
 
   return children ? <>{children}</> : <Outlet />;
@@ -75,7 +138,7 @@ export function GuestRoute({
   space: AuthSpace;
   children?: ReactNode;
 }) {
-  const { isAuthenticated, isLoading, space: activeSpace } = useAuth();
+  const { isAuthenticated, isLoading, isDeactivated, space: activeSpace } = useAuth();
   const location = useLocation();
 
   if (isLoading) {
@@ -83,6 +146,12 @@ export function GuestRoute({
   }
 
   if (isAuthenticated && activeSpace === space) {
+    // Se reconnecter ne débloquerait rien : l'écran dédié porte la déconnexion,
+    // qui seule permet de repartir d'une session propre.
+    if (isDeactivated) {
+      return <Navigate to={paths.accountDeactivated} replace />;
+    }
+
     const params = new URLSearchParams(location.search);
     const redirect = params.get('redirect');
 

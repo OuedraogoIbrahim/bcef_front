@@ -51,7 +51,6 @@ import {
 } from '@/lib/constants';
 import { formatPrice } from '@/lib/format';
 import { notify } from '@/lib/notify';
-import { catalogService } from '@/services/catalog.service';
 import { providerService } from '@/services/provider.service';
 import type { ListingPayload } from '@/services/provider.service';
 import { paths } from '@/routes/paths';
@@ -108,7 +107,7 @@ export function ListingFormPage() {
   const [createdId, setCreatedId] = useState<number | null>(null);
 
   const categoriesRequest = useAsync(
-    (signal) => catalogService.categories(signal),
+    (signal) => providerService.categories(signal),
     [],
   );
   const listingRequest = useAsync(
@@ -138,6 +137,21 @@ export function ListingFormPage() {
     () => (categoriesRequest.data ?? []).filter((category) => category.is_active),
     [categoriesRequest.data],
   );
+
+  /**
+   * Un fournisseur mono-activité n'a qu'une catégorie ouverte : la liste
+   * déroulante n'offrirait alors aucun choix. On la pré-remplit, sans écraser
+   * la valeur d'une annonce en cours de modification.
+   */
+  useEffect(() => {
+    if (categories.length !== 1) return;
+
+    setForm((previous) =>
+      previous.category_id === null
+        ? { ...previous, category_id: categories[0].id }
+        : previous,
+    );
+  }, [categories]);
 
   const categoryOptions = useMemo<SelectOption<number>[]>(
     () =>
@@ -397,6 +411,7 @@ export function ListingFormPage() {
         actions={
           <Button
             variant="outline"
+            nativeButton={false}
             render={<Link to={paths.providerListings} />}
           >
             <ArrowLeftIcon />
@@ -439,7 +454,11 @@ export function ListingFormPage() {
               <FormField
                 label="Catégorie"
                 required
-                description="Elle détermine le type d'offre et les frais de publication."
+                description={
+                  categories.length === 1
+                    ? 'Votre activité donne accès à cette seule catégorie. Elle détermine les frais de publication.'
+                    : 'Limitée aux catégories ouvertes à votre activité. Elle détermine les frais de publication.'
+                }
                 error={fieldErrors.category_id}
               >
                 {(control) => (
@@ -453,7 +472,7 @@ export function ListingFormPage() {
                         ? 'Chargement…'
                         : 'Choisir une catégorie'
                     }
-                    emptyMessage="Aucune catégorie disponible."
+                    emptyMessage="Aucune catégorie n'est ouverte à votre activité. Contactez BCEF."
                     disabled={categoriesRequest.isLoading || isBusy}
                     invalid={Boolean(fieldErrors.category_id)}
                     aria-describedby={control['aria-describedby']}
@@ -634,17 +653,22 @@ export function ListingFormPage() {
 
           <div className="flex flex-wrap gap-2">
             <Button type="submit" size="lg" disabled={!complete || isBusy}>
-              {isBusy ? <Spinner /> : isEditing ? <SaveIcon /> : <SendIcon />}
-              {isUploading
-                ? 'Envoi des photos…'
-                : isEditing
-                  ? 'Enregistrer et soumettre'
-                  : 'Déposer mon annonce'}
+              <span style={{ display: 'contents' }}>
+                {isBusy ? <Spinner /> : isEditing ? <SaveIcon /> : <SendIcon />}
+              </span>
+              <span>
+                {isUploading
+                  ? 'Envoi des photos…'
+                  : isEditing
+                    ? 'Enregistrer et soumettre'
+                    : 'Déposer mon annonce'}
+              </span>
             </Button>
             <Button
               type="button"
               variant="ghost"
               disabled={isBusy}
+              nativeButton={false}
               render={<Link to={paths.providerListings} />}
             >
               Annuler

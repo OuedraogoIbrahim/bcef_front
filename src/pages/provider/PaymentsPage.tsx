@@ -103,7 +103,7 @@ export function PaymentsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Mes règlements"
+        title="Mes Règlements"
         description="Les frais de publication engagés sur vos annonces, avec leur état de confirmation."
         actions={
           <Button

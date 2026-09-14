@@ -58,10 +58,12 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
+import { useSettings } from '@/context/settings-context';
 import { useAsync } from '@/hooks/use-async';
 import { getValidationErrors, storageUrl } from '@/lib/api-client';
 import {
   DEFAULT_PER_PAGE,
+  LISTING_STATUS_META,
   PAYMENT_STATUS_META,
   PAYMENT_TYPE_LABEL,
 } from '@/lib/constants';
@@ -69,6 +71,7 @@ import { formatDate, formatPrice, fullName } from '@/lib/format';
 import { notify } from '@/lib/notify';
 import { adminService } from '@/services/admin.service';
 import { paths } from '@/routes/paths';
+import { toRoleSlugs } from '@/types/auth';
 import type { Payment, PaymentStatus, PaymentType } from '@/types/models';
 import type { SelectOption } from '@/types/ui';
 
@@ -100,6 +103,7 @@ const METHOD_OPTIONS: SelectOption<string>[] = [
 
 interface FormState {
   user_id: number | null;
+  listing_id: number | null;
   type: PaymentType | null;
   amount: string;
   payment_method: string | null;
@@ -109,7 +113,8 @@ interface FormState {
 
 const EMPTY_FORM: FormState = {
   user_id: null,
-  type: null,
+  listing_id: null,
+  type: 'client_lifetime_access',
   amount: '',
   payment_method: 'orange_money',
   transaction_reference: '',
@@ -175,8 +180,20 @@ export function PaymentsPage() {
     [page, type, status, userId, dateFrom, dateTo],
   );
 
+  const { clientLifetimeAccessFee } = useSettings();
+
   const usersRequest = useAsync(
     () => adminService.users({ per_page: PICKER_SIZE }),
+    [],
+  );
+
+  const clientsRequest = useAsync(
+    () => adminService.users({ role: 'client', per_page: PICKER_SIZE }),
+    [],
+  );
+
+  const listingsRequest = useAsync(
+    () => adminService.listings({ per_page: PICKER_SIZE }),
     [],
   );
 
@@ -193,6 +210,11 @@ export function PaymentsPage() {
 
   /* --- Confirmation ------------------------------------------------------- */
   const [toConfirm, setToConfirm] = useState<Payment | null>(null);
+
+  /* --- Annulation --------------------------------------------------------- */
+  const [toCancel, setToCancel] = useState<Payment | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [isCancelling, setIsCancelling] = useState(false);
 
   const updateParams = (changes: Record<string, string | null>) => {
     const params = new URLSearchParams(searchParams);
@@ -231,17 +253,87 @@ export function PaymentsPage() {
     }),
   );
 
+  // Seuls les clients qui n'ont PAS encore l'accès à vie
+  const clientUsers = (
+    clientsRequest.data?.data?.length
+      ? clientsRequest.data.data
+      : (usersRequest.data?.data ?? []).filter((u) => {
+          const slugs = toRoleSlugs(u.roles);
+          return slugs.includes('client') || slugs.length === 0;
+        })
+  ).filter((user) => !user.has_lifetime_access);
+
+  const clientOptions: SelectOption<number>[] = clientUsers.map((user) => ({
+    value: user.id,
+    label: fullName(user),
+    description: `${user.email}${user.phone ? ` • ${user.phone}` : ''}`,
+  }));
+
+  // Seules les annonces qui ne sont PAS publiées
+  const listingOptions: SelectOption<number>[] = (listingsRequest.data?.data ?? [])
+    .filter((listing) => listing.status !== 'published')
+    .map((listing) => {
+      const owner = listing.user ? fullName(listing.user) : `Vendeur #${listing.user_id}`;
+      const statusMeta = LISTING_STATUS_META[listing.status];
+      const feeText = listing.publication_fee
+        ? ` • Frais: ${formatPrice(listing.publication_fee)}`
+        : '';
+      return {
+        value: listing.id,
+        label: `${listing.title} (#${listing.id})`,
+        description: `${owner} • ${statusMeta?.label ?? listing.status}${feeText}`,
+      };
+    });
+
+  const handleTypeChange = (nextType: PaymentType | null) => {
+    setForm((prev) => {
+      if (nextType === 'client_lifetime_access') {
+        return {
+          ...prev,
+          type: nextType,
+          listing_id: null,
+          user_id: null,
+          amount: clientLifetimeAccessFee ? String(clientLifetimeAccessFee) : prev.amount,
+        };
+      }
+      if (nextType === 'provider_publication_fee') {
+        return {
+          ...prev,
+          type: nextType,
+          listing_id: null,
+          user_id: null,
+          amount: '',
+        };
+      }
+      return { ...prev, type: nextType };
+    });
+  };
+
+  const handleListingChange = (listingId: number | null) => {
+    const selected = (listingsRequest.data?.data ?? []).find((l) => l.id === listingId);
+    setForm((prev) => ({
+      ...prev,
+      listing_id: listingId,
+      user_id: selected?.user_id ?? null,
+      amount: selected?.publication_fee ? String(Number(selected.publication_fee)) : prev.amount,
+    }));
+  };
+
   const openCreate = () => {
-    setForm({ ...EMPTY_FORM, user_id: userId });
+    setForm({
+      ...EMPTY_FORM,
+      type: 'client_lifetime_access',
+      amount: clientLifetimeAccessFee ? String(clientLifetimeAccessFee) : '',
+    });
     setFormErrors({});
     setIsFormOpen(true);
   };
 
   const isFormValid =
-    form.user_id !== null &&
     form.type !== null &&
     form.payment_method !== null &&
-    Number(form.amount) > 0;
+    Number(form.amount) > 0 &&
+    (form.type === 'client_lifetime_access' ? form.user_id !== null : form.listing_id !== null);
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -253,6 +345,7 @@ export function PaymentsPage() {
     try {
       const created = await adminService.recordPayment({
         user_id: form.user_id as number,
+        listing_id: form.type === 'provider_publication_fee' ? form.listing_id : null,
         type: form.type as PaymentType,
         amount: Number(form.amount),
         payment_method: form.payment_method as string,
@@ -263,7 +356,11 @@ export function PaymentsPage() {
       });
 
       setIsFormOpen(false);
-      await request.reload();
+      await Promise.all([
+        request.reload(),
+        clientsRequest.reload(),
+        listingsRequest.reload(),
+      ]);
 
       notify.success('Paiement enregistré.', {
         description:
@@ -317,11 +414,39 @@ export function PaymentsPage() {
   const handleConfirm = async () => {
     if (!toConfirm) return;
 
-    await adminService.confirmPayment(toConfirm.id);
-    notify.success('Paiement confirmé.');
+    try {
+      await adminService.confirmPayment(toConfirm.id);
+      notify.success('Paiement confirmé.');
 
-    setToConfirm(null);
-    await request.reload();
+      setToConfirm(null);
+      await Promise.all([
+        request.reload(),
+        clientsRequest.reload(),
+        listingsRequest.reload(),
+      ]);
+    } catch (cause) {
+      notify.apiError(cause, 'Impossible de confirmer ce paiement.');
+    }
+  };
+
+  const handleCancel = async () => {
+    if (!toCancel) return;
+
+    setIsCancelling(true);
+    try {
+      await adminService.cancelPayment(
+        toCancel.id,
+        cancelReason.trim() || undefined,
+      );
+      notify.success('Paiement annulé.');
+      setToCancel(null);
+      setCancelReason('');
+      await request.reload();
+    } catch (cause) {
+      notify.apiError(cause, "L'annulation du paiement a échoué.");
+    } finally {
+      setIsCancelling(false);
+    }
   };
 
   const payments = request.data?.data ?? [];
@@ -568,6 +693,14 @@ export function PaymentsPage() {
                       </TableCell>
                       <TableCell>
                         <StatusBadge kind="payment" status={payment.status} />
+                        {payment.admin_notes ? (
+                          <span
+                            className="mt-1 block max-w-[200px] truncate text-[0.7rem] text-muted-foreground"
+                            title={payment.admin_notes}
+                          >
+                            {payment.admin_notes}
+                          </span>
+                        ) : null}
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center justify-end gap-1">
@@ -600,10 +733,24 @@ export function PaymentsPage() {
                           </Button>
 
                           {payment.status === 'pending' ? (
-                            <Button size="sm" onClick={() => setToConfirm(payment)}>
-                              <CheckIcon />
-                              Confirmer
-                            </Button>
+                            <>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                onClick={() => {
+                                  setCancelReason('');
+                                  setToCancel(payment);
+                                }}
+                              >
+                                <XIcon />
+                                Annuler
+                              </Button>
+                              <Button size="sm" onClick={() => setToConfirm(payment)}>
+                                <CheckIcon />
+                                Confirmer
+                              </Button>
+                            </>
                           ) : null}
                         </div>
                       </TableCell>
@@ -645,23 +792,8 @@ export function PaymentsPage() {
 
             <div className="max-h-[60vh] overflow-y-auto py-4">
               <FieldGroup>
-                <FormField label="Compte" required error={formErrors.user_id}>
-                  {(control) => (
-                    <SearchableSelect<number>
-                      id={control.id}
-                      options={userOptions}
-                      value={form.user_id}
-                      onValueChange={(next) => update('user_id')(next)}
-                      placeholder="Choisir un compte"
-                      emptyMessage="Aucun compte."
-                      disabled={isSaving || usersRequest.isLoading}
-                      required
-                    />
-                  )}
-                </FormField>
-
                 <FormField
-                  label="Motif"
+                  label="Motif du paiement"
                   required
                   error={formErrors.type}
                   description="Frais de publication (fournisseur) ou accès à vie (client)."
@@ -672,7 +804,7 @@ export function PaymentsPage() {
                       options={TYPE_OPTIONS}
                       value={form.type}
                       onValueChange={(next) =>
-                        update('type')((next as PaymentType | null) ?? null)
+                        handleTypeChange((next as PaymentType | null) ?? null)
                       }
                       placeholder="Choisir un motif"
                       emptyMessage="Aucun motif."
@@ -681,6 +813,56 @@ export function PaymentsPage() {
                     />
                   )}
                 </FormField>
+
+                {form.type === 'client_lifetime_access' ? (
+                  <FormField
+                    label="Compte client"
+                    required
+                    error={formErrors.user_id}
+                    description="Seuls les comptes clients n'ayant pas encore l'accès à vie sont affichés."
+                  >
+                    {(control) => (
+                      <SearchableSelect<number>
+                        id={control.id}
+                        options={clientOptions}
+                        value={form.user_id}
+                        onValueChange={(next) => update('user_id')(next)}
+                        placeholder="Choisir un compte client"
+                        emptyMessage={
+                          clientsRequest.isLoading
+                            ? 'Chargement des clients…'
+                            : 'Aucun compte client sans accès à vie disponible.'
+                        }
+                        disabled={isSaving || clientsRequest.isLoading}
+                        required
+                      />
+                    )}
+                  </FormField>
+                ) : form.type === 'provider_publication_fee' ? (
+                  <FormField
+                    label="Publication / Annonce"
+                    required
+                    error={formErrors.listing_id}
+                    description="Seules les annonces non encore publiées sont affichées."
+                  >
+                    {(control) => (
+                      <SearchableSelect<number>
+                        id={control.id}
+                        options={listingOptions}
+                        value={form.listing_id}
+                        onValueChange={handleListingChange}
+                        placeholder="Choisir une annonce"
+                        emptyMessage={
+                          listingsRequest.isLoading
+                            ? 'Chargement des annonces…'
+                            : 'Aucune annonce en attente de publication disponible.'
+                        }
+                        disabled={isSaving || listingsRequest.isLoading}
+                        required
+                      />
+                    )}
+                  </FormField>
+                ) : null}
 
                 <div className="grid gap-5 sm:grid-cols-2">
                   <FormField label="Montant (FCFA)" required error={formErrors.amount}>
@@ -756,8 +938,10 @@ export function PaymentsPage() {
                 Annuler
               </Button>
               <Button type="submit" disabled={!isFormValid || isSaving}>
-                {isSaving ? <Spinner /> : null}
-                Enregistrer
+                <span style={{ display: 'contents' }}>
+                  {isSaving ? <Spinner /> : null}
+                </span>
+                <span>Enregistrer</span>
               </Button>
             </DialogFooter>
           </form>
@@ -782,6 +966,70 @@ export function PaymentsPage() {
         icon={CheckIcon}
         onConfirm={handleConfirm}
       />
+
+      {/* ------------------------------------------------------------------ */}
+      {/* Annulation                                                        */}
+      {/* ------------------------------------------------------------------ */}
+      <Dialog
+        open={toCancel !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setToCancel(null);
+            setCancelReason('');
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Annuler ce paiement ?</DialogTitle>
+            <DialogDescription>
+              {toCancel
+                ? `Paiement de ${formatPrice(toCancel.amount, toCancel.currency)} pour ${fullName(toCancel.user)} (${PAYMENT_TYPE_LABEL[toCancel.type]}). Le statut passera en "Annulé".`
+                : ''}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 py-2">
+            <FormField label="Motif de l'annulation (optionnel)">
+              {(control) => (
+                <Textarea
+                  {...control}
+                  rows={3}
+                  value={cancelReason}
+                  onChange={(event) => setCancelReason(event.target.value)}
+                  placeholder="Ex. Virement non reçu, doublon de transaction…"
+                  disabled={isCancelling}
+                />
+              )}
+            </FormField>
+          </div>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isCancelling}
+              onClick={() => {
+                setToCancel(null);
+                setCancelReason('');
+              }}
+            >
+              Fermer
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={isCancelling}
+              onClick={() => void handleCancel()}
+            >
+              <span style={{ display: 'contents' }}>
+                {isCancelling ? <Spinner /> : <XIcon />}
+              </span>
+              <span>Annuler le paiement</span>
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

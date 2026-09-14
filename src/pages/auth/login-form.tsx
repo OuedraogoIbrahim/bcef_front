@@ -106,8 +106,10 @@ export function LoginForm({
         </FormField>
 
         <Button type="submit" size="lg" disabled={action.isPending}>
-          {action.isPending ? <Spinner /> : null}
-          {submitLabel}
+          <span style={{ display: 'contents' }}>
+            {action.isPending ? <Spinner /> : null}
+          </span>
+          <span>{submitLabel}</span>
         </Button>
 
         {children}

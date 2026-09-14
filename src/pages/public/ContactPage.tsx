@@ -10,7 +10,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  ClockIcon,
   InfoIcon,
   MailIcon,
   MapPinIcon,
@@ -261,19 +260,6 @@ export function ContactPage() {
               </span>
             </div>
 
-            <div className="flex items-start gap-3 p-2 -mx-2">
-              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
-                <ClockIcon className="size-4" />
-              </span>
-              <span>
-                <span className="block text-xs text-muted-foreground">
-                  Horaires
-                </span>
-                <span className="block text-sm font-medium">
-                  Lundi — vendredi, 8h à 18h
-                </span>
-              </span>
-            </div>
           </div>
 
           <div className="space-y-3 rounded-xl border border-dashed bg-brand-muted/40 p-5">

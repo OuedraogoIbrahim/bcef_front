@@ -159,7 +159,15 @@ export function ListingFormPage() {
   const isTransport = selectedCategory?.type === 'service';
   const needsPrice = form.price_period !== 'estimate';
 
-  const categoryOptions: SelectOption<number>[] = categories.map((category) => ({
+  // L'admin ne peut créer des annonces que pour la location (rental) et
+  // les catégories non-système (ajoutées manuellement). Les catégories
+  // système product/service (Véhicules, Électroménager, Transport) sont
+  // réservées aux fournisseurs et ne doivent pas apparaître ici.
+  const allowedCategories = categories.filter(
+    (category) => category.type === 'rental' || !category.is_system,
+  );
+
+  const categoryOptions: SelectOption<number>[] = allowedCategories.map((category) => ({
     value: category.id,
     label: category.name,
     description: CATEGORY_TYPE_LABEL[category.type],

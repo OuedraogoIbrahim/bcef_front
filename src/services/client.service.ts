@@ -70,6 +70,20 @@ export const clientService = {
     return data;
   },
 
+  /** Valide le paiement direct de l'accès à vie par Orange Money (numéro + OTP). */
+  async gatewayActivate(payload: {
+    phone: string;
+    otp: string;
+  }): Promise<{ message: string; data: Payment; user: any }> {
+    const { data } = await apiClient.post<{ message: string; data: Payment; user: any }>(
+      '/client/payments/gateway-activate',
+      payload,
+      { space: 'client' },
+    );
+
+    return data;
+  },
+
   /* ------------------------------------------------------------------------ */
   /* Demandes de location — UI construite en amont de l'API                   */
   /* ------------------------------------------------------------------------ */

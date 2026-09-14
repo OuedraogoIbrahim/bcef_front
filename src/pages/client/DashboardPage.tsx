@@ -197,16 +197,8 @@ export function DashboardPage() {
           ) : requests.length === 0 ? (
             <EmptyState
               title="Aucune demande"
-              description="Réservez un véhicule, avec ou sans chauffeur : notre équipe confirme la disponibilité."
+              description="Contactez-nous pour réserver un véhicule, avec ou sans chauffeur."
               icon={CalendarClockIcon}
-              action={
-                <Button
-                  size="sm"
-                  render={<Link to={paths.clientNewRentalRequest} />}
-                >
-                  Déposer une demande
-                </Button>
-              }
             />
           ) : (
             <ul className="space-y-3">
@@ -326,25 +318,14 @@ export function DashboardPage() {
           </p>
         </Link>
         <Link
-          to={paths.clientNewRentalRequest}
+          to={paths.rentals}
           className="group space-y-1 rounded-xl border bg-card p-5 transition-colors hover:border-brand/40 hover:bg-brand-muted/30"
         >
           <p className="font-heading text-sm font-semibold">
-            Réserver un véhicule
+            Véhicules & location
           </p>
           <p className="text-xs leading-relaxed text-muted-foreground">
             Avec ou sans chauffeur, sur les dates de votre choix.
-          </p>
-        </Link>
-        <Link
-          to={paths.contact}
-          className="group space-y-1 rounded-xl border bg-card p-5 transition-colors hover:border-brand/40 hover:bg-brand-muted/30"
-        >
-          <p className="font-heading text-sm font-semibold">
-            Contacter le support
-          </p>
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            Une question sur un paiement ou une annonce.
           </p>
         </Link>
       </div>

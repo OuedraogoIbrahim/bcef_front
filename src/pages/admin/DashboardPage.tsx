@@ -75,7 +75,7 @@ function DistributionRow({
 }
 
 export function DashboardPage() {
-  const { user } = useAuth();
+  const { user, hasPermission } = useAuth();
   const request = useAsync(() => adminService.dashboard(), []);
 
   const stats = request.data;
@@ -106,23 +106,31 @@ export function DashboardPage() {
   const pendingPayments = stats?.payments.total_pending ?? 0;
   const listingsTotal = stats?.listings.total ?? 0;
 
+  const canValidateListings = hasPermission('validate_listings');
+  const canVerifyKyc = hasPermission('verify_identity');
+  const canManagePayments = hasPermission('manage_payments');
+  const canManageUsers = hasPermission('manage_users');
+  const canViewAuditLogs = hasPermission('view_audit_logs');
+
   return (
     <div className="space-y-6">
       <PageHeader
         title={user ? `Bonjour ${user.first_name}` : 'Tableau de bord'}
         description="L'état de la plateforme, et ce qui attend une décision de votre part."
         actions={
-          <Button variant="outline" render={<Link to={paths.adminAuditLogs} />}>
-            Journal d'activité
-            <ArrowRightIcon />
-          </Button>
+          canViewAuditLogs ? (
+            <Button variant="outline" render={<Link to={paths.adminAuditLogs} />}>
+              Journal d'activité
+              <ArrowRightIcon />
+            </Button>
+          ) : undefined
         }
       />
 
       {/* ------------------------------------------------------------------ */}
       {/* Files d'attente : ce qui bloque quelqu'un d'autre                  */}
       {/* ------------------------------------------------------------------ */}
-      {pendingValidation > 0 ? (
+      {canValidateListings && pendingValidation > 0 ? (
         <Alert>
           <BadgeCheckIcon />
           <AlertTitle>
@@ -141,7 +149,7 @@ export function DashboardPage() {
         </Alert>
       ) : null}
 
-      {pendingKyc > 0 ? (
+      {canVerifyKyc && pendingKyc > 0 ? (
         <Alert>
           <ShieldCheckIcon />
           <AlertTitle>
@@ -160,7 +168,7 @@ export function DashboardPage() {
         </Alert>
       ) : null}
 
-      {pendingPayments > 0 ? (
+      {canManagePayments && pendingPayments > 0 ? (
         <Alert>
           <WalletIcon />
           <AlertTitle>
@@ -186,214 +194,235 @@ export function DashboardPage() {
       {/* ------------------------------------------------------------------ */}
       {/* Revenus                                                           */}
       {/* ------------------------------------------------------------------ */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {request.isLoading ? (
-          <>
-            <StatCardSkeleton />
-            <StatCardSkeleton />
-            <StatCardSkeleton />
-            <StatCardSkeleton />
-          </>
-        ) : (
-          <>
-            <StatCard
-              label="Recettes totales"
-              value={formatPrice(stats?.payments.revenue_total)}
-              hint="Frais de publication et accès à vie confondus"
-              icon={TrendingUpIcon}
-              tone="success"
-            />
-            <StatCard
-              label="Recettes du mois"
-              value={formatPrice(stats?.payments.revenue_month)}
-              hint="Paiements confirmés ce mois-ci"
-              icon={CreditCardIcon}
-              tone="primary"
-            />
-            <StatCard
-              label="Paiements confirmés"
-              value={formatNumber(stats?.payments.total_completed ?? 0)}
-              hint={`dont ${formatNumber(stats?.payments.manual_payments ?? 0)} en transfert manuel`}
-              icon={WalletIcon}
-              tone="neutral"
-            />
-            <StatCard
-              label="Accès à vie vendus"
-              value={formatNumber(stats?.users.with_lifetime_access ?? 0)}
-              hint="Clients pouvant voir les coordonnées"
-              icon={SparklesIcon}
-              tone="brand"
-            />
-          </>
-        )}
-      </div>
+      {canManagePayments ? (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {request.isLoading ? (
+            <>
+              <StatCardSkeleton />
+              <StatCardSkeleton />
+              <StatCardSkeleton />
+              <StatCardSkeleton />
+            </>
+          ) : (
+            <>
+              <StatCard
+                label="Recettes totales"
+                value={formatPrice(stats?.payments.revenue_total)}
+                hint="Frais de publication et accès à vie confondus"
+                icon={TrendingUpIcon}
+                tone="success"
+              />
+              <StatCard
+                label="Recettes du mois"
+                value={formatPrice(stats?.payments.revenue_month)}
+                hint="Paiements confirmés ce mois-ci"
+                icon={CreditCardIcon}
+                tone="primary"
+              />
+              <StatCard
+                label="Paiements confirmés"
+                value={formatNumber(stats?.payments.total_completed ?? 0)}
+                hint={`dont ${formatNumber(stats?.payments.manual_payments ?? 0)} en transfert manuel`}
+                icon={WalletIcon}
+                tone="neutral"
+              />
+              <StatCard
+                label="Accès à vie vendus"
+                value={formatNumber(stats?.users.with_lifetime_access ?? 0)}
+                hint="Clients pouvant voir les coordonnées"
+                icon={SparklesIcon}
+                tone="brand"
+              />
+            </>
+          )}
+        </div>
+      ) : null}
 
       <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
         {/* ---------------------------------------------------------------- */}
         {/* Cycle de vie des annonces                                       */}
         {/* ---------------------------------------------------------------- */}
-        <section className="space-y-4 rounded-xl border bg-card p-6">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="space-y-1">
-              <h2 className="font-heading text-base font-semibold">
-                Cycle de vie des annonces
-              </h2>
-              <p className="text-xs text-muted-foreground">
-                {formatNumber(listingsTotal)} annonce
-                {listingsTotal > 1 ? 's' : ''} au total, tous statuts confondus.
-              </p>
+        {canValidateListings ? (
+          <section className="space-y-4 rounded-xl border bg-card p-6">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1">
+                <h2 className="font-heading text-base font-semibold">
+                  Cycle de vie des annonces
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  {formatNumber(listingsTotal)} annonce
+                  {listingsTotal > 1 ? 's' : ''} au total, tous statuts confondus.
+                </p>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                render={<Link to={paths.adminListings} />}
+              >
+                Tout voir
+                <ArrowRightIcon />
+              </Button>
             </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              render={<Link to={paths.adminListings} />}
-            >
-              Tout voir
-              <ArrowRightIcon />
-            </Button>
-          </div>
 
-          <Separator />
+            <Separator />
 
-          {request.isLoading ? (
-            <div className="space-y-3">
-              {Array.from({ length: 5 }).map((_, index) => (
-                <div key={index} className="h-9 animate-pulse rounded-lg bg-muted" />
-              ))}
-            </div>
-          ) : (
-            <div className="-mx-2 space-y-0.5">
-              <DistributionRow
-                label="En attente de validation"
-                value={pendingValidation}
-                total={listingsTotal}
-                to={paths.adminModeration}
-              />
-              <DistributionRow
-                label="Paiement requis"
-                value={stats?.listings.awaiting_payment ?? 0}
-                total={listingsTotal}
-                to={`${paths.adminListings}?status=awaiting_payment`}
-              />
-              <DistributionRow
-                label="Publiées"
-                value={stats?.listings.published ?? 0}
-                total={listingsTotal}
-                to={`${paths.adminListings}?status=published`}
-              />
-              <DistributionRow
-                label="Rejetées"
-                value={stats?.listings.rejected ?? 0}
-                total={listingsTotal}
-                to={`${paths.adminListings}?status=rejected`}
-              />
-              <DistributionRow
-                label="Archivées"
-                value={stats?.listings.archived ?? 0}
-                total={listingsTotal}
-                to={`${paths.adminListings}?status=archived`}
-              />
-            </div>
-          )}
-        </section>
+            {request.isLoading ? (
+              <div className="space-y-3">
+                {Array.from({ length: 5 }).map((_, index) => (
+                  <div key={index} className="h-9 animate-pulse rounded-lg bg-muted" />
+                ))}
+              </div>
+            ) : (
+              <div className="-mx-2 space-y-0.5">
+                <DistributionRow
+                  label="En attente de validation"
+                  value={pendingValidation}
+                  total={listingsTotal}
+                  to={paths.adminModeration}
+                />
+                <DistributionRow
+                  label="Paiement requis"
+                  value={stats?.listings.awaiting_payment ?? 0}
+                  total={listingsTotal}
+                  to={`${paths.adminListings}?status=awaiting_payment`}
+                />
+                <DistributionRow
+                  label="Publiées"
+                  value={stats?.listings.published ?? 0}
+                  total={listingsTotal}
+                  to={`${paths.adminListings}?status=published`}
+                />
+                <DistributionRow
+                  label="Rejetées"
+                  value={stats?.listings.rejected ?? 0}
+                  total={listingsTotal}
+                  to={`${paths.adminListings}?status=rejected`}
+                />
+                <DistributionRow
+                  label="Archivées"
+                  value={stats?.listings.archived ?? 0}
+                  total={listingsTotal}
+                  to={`${paths.adminListings}?status=archived`}
+                />
+              </div>
+            )}
+          </section>
+        ) : null}
 
         {/* ---------------------------------------------------------------- */}
         {/* Comptes & vérifications                                         */}
         {/* ---------------------------------------------------------------- */}
-        <div className="space-y-6">
-          <section className="space-y-4 rounded-xl border bg-card p-6">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <h2 className="font-heading text-base font-semibold">Comptes</h2>
-              <Button
-                variant="ghost"
-                size="sm"
-                render={<Link to={paths.adminUsers} />}
-              >
-                Gérer
-              </Button>
-            </div>
+        {(canManageUsers || canVerifyKyc) ? (
+          <div className="space-y-6">
+            {canManageUsers ? (
+              <section className="space-y-4 rounded-xl border bg-card p-6">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <h2 className="font-heading text-base font-semibold">Comptes</h2>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    render={<Link to={paths.adminUsers} />}
+                  >
+                    Gérer
+                  </Button>
+                </div>
 
-            <Separator />
+                <Separator />
 
-            <dl className="space-y-3 text-sm">
-              <div className="flex items-center justify-between gap-3">
-                <dt className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <UsersIcon className="size-3.5" />
-                  Comptes actifs
-                </dt>
-                <dd className="font-medium tabular-nums">
-                  {formatNumber(stats?.users.active ?? 0)}
-                </dd>
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <dt className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <BanIcon className="size-3.5" />
-                  Comptes suspendus
-                </dt>
-                <dd className="font-medium tabular-nums">
-                  {formatNumber(stats?.users.inactive ?? 0)}
-                </dd>
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <dt className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <PackageIcon className="size-3.5" />
-                  Total inscrits
-                </dt>
-                <dd className="font-medium tabular-nums">
-                  {formatNumber(stats?.users.total ?? 0)}
-                </dd>
-              </div>
-            </dl>
-          </section>
+                <dl className="space-y-3 text-sm">
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <UsersIcon className="size-3.5" />
+                      Comptes actifs
+                    </dt>
+                    <dd className="font-medium tabular-nums">
+                      {formatNumber(stats?.users.active ?? 0)}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <BanIcon className="size-3.5" />
+                      Comptes suspendus
+                    </dt>
+                    <dd className="font-medium tabular-nums">
+                      {formatNumber(stats?.users.inactive ?? 0)}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <PackageIcon className="size-3.5" />
+                      Total inscrits
+                    </dt>
+                    <dd className="font-medium tabular-nums">
+                      {formatNumber(stats?.users.total ?? 0)}
+                    </dd>
+                  </div>
+                </dl>
+              </section>
+            ) : null}
 
-          <section className="space-y-4 rounded-xl border bg-card p-6">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <h2 className="font-heading text-base font-semibold">
-                Vérifications d'identité
-              </h2>
-              <Button
-                variant="ghost"
-                size="sm"
-                render={<Link to={paths.adminKyc} />}
-              >
-                Ouvrir
-              </Button>
-            </div>
+            {canVerifyKyc ? (
+              <section className="space-y-4 rounded-xl border bg-card p-6">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <h2 className="font-heading text-base font-semibold">
+                    Vérifications d'identité
+                  </h2>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    render={<Link to={paths.adminKyc} />}
+                  >
+                    Ouvrir
+                  </Button>
+                </div>
 
-            <Separator />
+                <Separator />
 
-            <dl className="space-y-3 text-sm">
-              <div className="flex items-center justify-between gap-3">
-                <dt className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <AlertTriangleIcon className="size-3.5" />
-                  En attente
-                </dt>
-                <dd className="font-medium tabular-nums">
-                  {formatNumber(pendingKyc)}
-                </dd>
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <dt className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <BadgeCheckIcon className="size-3.5" />
-                  Approuvées
-                </dt>
-                <dd className="font-medium tabular-nums">
-                  {formatNumber(stats?.kyc.approved ?? 0)}
-                </dd>
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <dt className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <BanIcon className="size-3.5" />
-                  Rejetées
-                </dt>
-                <dd className="font-medium tabular-nums">
-                  {formatNumber(stats?.kyc.rejected ?? 0)}
-                </dd>
-              </div>
-            </dl>
-          </section>
-        </div>
+                <dl className="space-y-3 text-sm">
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <AlertTriangleIcon className="size-3.5" />
+                      En attente
+                    </dt>
+                    <dd className="font-medium tabular-nums">
+                      {formatNumber(pendingKyc)}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <BadgeCheckIcon className="size-3.5" />
+                      Approuvées
+                    </dt>
+                    <dd className="font-medium tabular-nums">
+                      {formatNumber(stats?.kyc.approved ?? 0)}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <BanIcon className="size-3.5" />
+                      Rejetées
+                    </dt>
+                    <dd className="font-medium tabular-nums">
+                      {formatNumber(stats?.kyc.rejected ?? 0)}
+                    </dd>
+                  </div>
+                </dl>
+              </section>
+            ) : null}
+          </div>
+        ) : null}
       </div>
+
+      {!canValidateListings && !canManagePayments && !canManageUsers && !canVerifyKyc && (
+        <Alert>
+          <SparklesIcon />
+          <AlertTitle>Bienvenue sur votre espace de travail</AlertTitle>
+          <AlertDescription>
+            Vos accès sont configurés selon les responsabilités attribuées à votre rôle.
+            Utilisez le menu de navigation latéral pour accéder à vos modules autorisés.
+          </AlertDescription>
+        </Alert>
+      )}
     </div>
   );
 }

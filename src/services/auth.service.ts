@@ -72,9 +72,19 @@ export const authService = {
     space: AuthSpace,
     payload: ChangePasswordPayload,
   ): Promise<ApiMessage> {
+    const newPassword = payload.new_password || payload.password;
+    const confirmation =
+      payload.new_password_confirmation || payload.password_confirmation;
+
     const { data } = await apiClient.put<ApiMessage>(
       `${authRoot[space]}/change-password`,
-      payload,
+      {
+        current_password: payload.current_password,
+        password: newPassword,
+        password_confirmation: confirmation,
+        new_password: newPassword,
+        new_password_confirmation: confirmation,
+      },
       { space },
     );
 

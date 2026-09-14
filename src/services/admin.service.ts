@@ -263,7 +263,7 @@ export const adminService = {
   /* ======================================================================== */
 
   async users(
-    filters: PageParams & { role?: string; is_active?: boolean; search?: string } = {},
+    filters: PageParams & { role?: string; roles?: string[]; is_active?: boolean; search?: string } = {},
   ): Promise<Paginated<AdminUser>> {
     const { data } = await apiClient.get<Paginated<AdminUser>>('/admin/users', {
       params: filters,
@@ -551,7 +551,7 @@ export const adminService = {
   /* ======================================================================== */
 
   async drivers(
-    filters: PageParams & { status?: DriverStatus; license_type?: string; search?: string } = {},
+    filters: PageParams & { status?: DriverStatus; license_type?: string; search?: string; only_deleted?: boolean } = {},
   ): Promise<Paginated<Driver>> {
     const { data } = await apiClient.get<Paginated<Driver>>('/admin/drivers', {
       params: filters,
@@ -619,6 +619,16 @@ export const adminService = {
 
   async deleteDriver(id: number | string): Promise<void> {
     await apiClient.delete(`/admin/drivers/${id}`, { space: SPACE });
+  },
+
+  async restoreDriver(id: number | string): Promise<Driver> {
+    const { data } = await apiClient.post<ApiResource<Driver>>(
+      `/admin/drivers/${id}/restore`,
+      {},
+      { space: SPACE },
+    );
+
+    return data.data;
   },
 
   /* ======================================================================== */
@@ -770,6 +780,22 @@ export const adminService = {
     const { data } = await apiClient.patch<ApiMessage<Payment>>(
       `/admin/payments/${id}/confirm`,
       undefined,
+      { space: SPACE },
+    );
+
+    return data;
+  },
+
+  /**
+   * Annule un paiement en attente.
+   */
+  async cancelPayment(
+    id: number | string,
+    reason?: string,
+  ): Promise<ApiMessage<Payment>> {
+    const { data } = await apiClient.patch<ApiMessage<Payment>>(
+      `/admin/payments/${id}/cancel`,
+      reason ? { reason } : undefined,
       { space: SPACE },
     );
 
@@ -1012,6 +1038,30 @@ export const adminService = {
     const { data } = await apiClient.put<ApiMessage<Setting>>(
       `/admin/settings/${key}`,
       { value: typeof value === 'boolean' ? String(value) : value },
+      { space: SPACE },
+    );
+
+    return data;
+  },
+
+  /** Uploader le logo officiel de la plateforme (`POST /v1/admin/settings/logo`). */
+  async uploadLogo(file: File): Promise<{ message: string; data: Setting; logo_url: string }> {
+    const formData = new FormData();
+    formData.append('logo', file);
+
+    const { data } = await apiClient.post<{
+      message: string;
+      data: Setting;
+      logo_url: string;
+    }>('/admin/settings/logo', formData, { space: SPACE });
+
+    return data;
+  },
+
+  /** Supprimer le logo officiel de la plateforme (`DELETE /v1/admin/settings/logo`). */
+  async deleteLogo(): Promise<ApiMessage<Setting>> {
+    const { data } = await apiClient.delete<ApiMessage<Setting>>(
+      '/admin/settings/logo',
       { space: SPACE },
     );
 

@@ -12,7 +12,6 @@ export const paths = {
   drivers: '/chauffeurs',
   transport: '/transport',
   about: '/a-propos',
-  contact: '/contact',
   becomeProvider: '/devenir-fournisseur',
 
   /* Espace client */
@@ -22,7 +21,6 @@ export const paths = {
   clientActivate: '/mon-compte/activation',
   clientPayments: '/mon-compte/paiements',
   clientRentalRequests: '/mon-compte/demandes-location',
-  clientNewRentalRequest: '/mon-compte/demandes-location/nouvelle',
   clientProfile: '/mon-compte/profil',
 
   /* Espace fournisseur */
@@ -64,6 +62,8 @@ export const paths = {
 
   /* Divers */
   forbidden: '/acces-refuse',
+  /** Écran affiché quand l'API refuse les données pour cause de compte désactivé. */
+  accountDeactivated: '/compte-desactive',
 } as const;
 
 export default paths;

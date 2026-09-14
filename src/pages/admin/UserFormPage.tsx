@@ -282,8 +282,10 @@ export function UserFormPage() {
               Annuler
             </Button>
             <Button type="submit" disabled={!isValid || create.isPending}>
-              {create.isPending ? <Spinner /> : <UserPlusIcon />}
-              Créer le compte
+              <span style={{ display: 'contents' }}>
+                {create.isPending ? <Spinner /> : <UserPlusIcon />}
+              </span>
+              <span>Créer le compte</span>
             </Button>
           </CardFooter>
         </Card>

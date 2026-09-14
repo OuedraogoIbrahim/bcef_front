@@ -28,6 +28,7 @@ import {
 import { ConfirmDialog } from '@/components/shared/confirm-dialog';
 import { DataPagination } from '@/components/shared/data-pagination';
 import { EmptyState } from '@/components/shared/empty-state';
+import { OrangeMoneyGatewayForm } from '@/components/shared/orange-money-gateway-form';
 import { PageHeader } from '@/components/shared/page-header';
 import { PaymentInstructions } from '@/components/shared/payment-instructions';
 import { SearchableSelect } from '@/components/shared/searchable-select';
@@ -35,7 +36,6 @@ import { StatusBadge } from '@/components/shared/status-badge';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
-  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -50,6 +50,7 @@ import { LISTING_STATUS_META, LISTING_STATUS_ORDER } from '@/lib/constants';
 import { formatDate, formatPrice, formatPriceWithPeriod } from '@/lib/format';
 import { notify } from '@/lib/notify';
 import { useAsync } from '@/hooks/use-async';
+import { useAuth } from '@/hooks/use-auth';
 import { providerService } from '@/services/provider.service';
 import { paths } from '@/routes/paths';
 import type { Listing, ListingStatus, PaymentInitiation } from '@/types/models';
@@ -131,10 +132,13 @@ export function ListingsPage() {
     [page, status, search],
   );
 
+  const { user } = useAuth();
+
   /* Paiement des frais ---------------------------------------------------- */
   const [payingId, setPayingId] = useState<number | null>(null);
   const [initiation, setInitiation] = useState<PaymentInitiation | null>(null);
   const [paidListing, setPaidListing] = useState<Listing | null>(null);
+  const [isGatewaySubmitting, setIsGatewaySubmitting] = useState(false);
 
   /* Suppression ----------------------------------------------------------- */
   const [toDelete, setToDelete] = useState<Listing | null>(null);
@@ -158,25 +162,13 @@ export function ListingsPage() {
     updateParams({ page: next <= 1 ? null : String(next) });
 
   /**
-   * Règle les frais d'une annonce validée.
-   *
-   * Comme sur l'activation client, l'appel n'est pas confié à `useAsyncAction` :
-   * le mode de réponse (`gateway` / `manual`) décide de la suite, et un 422
-   * « paiement déjà en cours » est une information à afficher, pas une erreur
-   * de saisie.
+   * Règle les frais d'une annonce validée (manuel ou Orange Money direct).
    */
   const handlePay = async (listing: Listing) => {
     setPayingId(listing.id);
 
     try {
       const result = await providerService.payPublicationFee(listing.id);
-
-      if (result.mode === 'gateway') {
-        notify.info('Redirection vers Orange Money…');
-        window.location.assign(result.payment_url);
-        return;
-      }
-
       setInitiation(result);
       setPaidListing(listing);
     } catch (cause) {
@@ -361,8 +353,10 @@ export function ListingsPage() {
                         disabled={payingId === listing.id}
                         onClick={() => void handlePay(listing)}
                       >
-                        {payingId === listing.id ? <Spinner /> : <WalletIcon />}
-                        Régler les frais
+                        <span style={{ display: 'contents' }}>
+                          {payingId === listing.id ? <Spinner /> : <WalletIcon />}
+                        </span>
+                        <span>Régler les frais</span>
                       </Button>
                     ) : null}
 
@@ -438,39 +432,84 @@ export function ListingsPage() {
       {/* ------------------------------------------------------------------ */}
       {/* Instructions de paiement manuel                                   */}
       {/* ------------------------------------------------------------------ */}
-      <Dialog
-        open={initiation !== null}
-        onOpenChange={(open) => {
-          if (!open) {
-            setInitiation(null);
-            setPaidListing(null);
-            void request.reload();
-          }
-        }}
-      >
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Régler les frais de publication</DialogTitle>
-            <DialogDescription>
-              Effectuez le transfert, puis notre équipe rapproche le versement.
-              L'annonce est diffusée dès confirmation.
-            </DialogDescription>
-          </DialogHeader>
+      {initiation !== null ? (
+        <Dialog
+          open={true}
+          onOpenChange={(open) => {
+            if (!open && !isGatewaySubmitting) {
+              setInitiation(null);
+              setPaidListing(null);
+              void request.reload();
+            }
+          }}
+        >
+          <DialogContent className="sm:max-w-2xl">
+            <DialogHeader>
+              <DialogTitle>Régler les frais de publication</DialogTitle>
+              <DialogDescription>
+                {initiation.mode === 'gateway'
+                  ? 'Paiement direct et sécurisé par Orange Money.'
+                  : 'Effectuez le transfert manuel puis contactez notre équipe.'}
+              </DialogDescription>
+            </DialogHeader>
 
-          {initiation?.mode === 'manual' ? (
-            <PaymentInstructions
-              instructions={initiation.instructions}
-              label={paidListing?.title ?? 'Frais de publication'}
-            />
-          ) : null}
+            {initiation.mode === 'gateway' ? (
+              <OrangeMoneyGatewayForm
+                amount={initiation.amount ?? paidListing?.publication_fee ?? 0}
+                currency={initiation.currency ?? 'XOF'}
+                label={paidListing?.title ?? 'Frais de publication'}
+                defaultPhone={initiation.user_phone || user?.phone || ''}
+                isSubmitting={isGatewaySubmitting}
+                onSubmit={async ({ phone, otp }) => {
+                  if (!paidListing) return;
+                  setIsGatewaySubmitting(true);
+                  try {
+                    const res = await providerService.gatewayPayPublicationFee({
+                      listing_id: paidListing.id,
+                      phone,
+                      otp,
+                    });
+                    notify.success(res.message);
+                    setInitiation(null);
+                    setPaidListing(null);
+                    await request.reload();
+                  } catch (cause) {
+                    notify.apiError(cause, 'Échec du paiement Orange Money.');
+                    throw cause;
+                  } finally {
+                    setIsGatewaySubmitting(false);
+                  }
+                }}
+                onCancel={() => {
+                  setInitiation(null);
+                  setPaidListing(null);
+                }}
+              />
+            ) : initiation.mode === 'manual' ? (
+              <>
+                <PaymentInstructions
+                  instructions={initiation.instructions}
+                  label={paidListing?.title ?? 'Frais de publication'}
+                />
 
-          <DialogFooter>
-            <Button variant="outline" render={<DialogClose />}>
-              Fermer
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+                <DialogFooter>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setInitiation(null);
+                      setPaidListing(null);
+                      void request.reload();
+                    }}
+                  >
+                    Fermer
+                  </Button>
+                </DialogFooter>
+              </>
+            ) : null}
+          </DialogContent>
+        </Dialog>
+      ) : null}
 
       {/* ------------------------------------------------------------------ */}
       {/* Suppression                                                       */}

@@ -246,7 +246,7 @@ export function ProfilePage() {
                 <FormField
                   label="Nouveau mot de passe"
                   required
-                  error={fieldErrors.password}
+                  error={fieldErrors.password || fieldErrors.new_password}
                 >
                   {(control) => (
                     <Input
@@ -263,7 +263,10 @@ export function ProfilePage() {
                 <FormField
                   label="Confirmation"
                   required
-                  error={fieldErrors.password_confirmation}
+                  error={
+                    fieldErrors.password_confirmation ||
+                    fieldErrors.new_password_confirmation
+                  }
                 >
                   {(control) => (
                     <Input
@@ -285,8 +288,10 @@ export function ProfilePage() {
                 variant="outline"
                 disabled={!complete || isSaving}
               >
-                {isSaving ? <Spinner /> : <KeyRoundIcon />}
-                Modifier le mot de passe
+                <span style={{ display: 'contents' }}>
+                  {isSaving ? <Spinner /> : <KeyRoundIcon />}
+                </span>
+                <span>Modifier le mot de passe</span>
               </Button>
             </FieldGroup>
           </form>

@@ -6,6 +6,7 @@
 import { Link } from 'react-router-dom';
 
 import { useSettings } from '@/context/settings-context';
+import { storageUrl } from '@/lib/api-client';
 import { PLATFORM } from '@/lib/constants';
 import { paths } from '@/routes/paths';
 import { cn } from '@/lib/utils';
@@ -20,6 +21,7 @@ export interface LogoProps {
 
 export function Logo({ compact = false, to = paths.home, className }: LogoProps) {
   const { platformName, logo } = useSettings();
+  const logoUrl = storageUrl(logo) || logo;
 
   const initials = platformName
     .split(/\s+/)
@@ -31,9 +33,9 @@ export function Logo({ compact = false, to = paths.home, className }: LogoProps)
 
   const content = (
     <>
-      {logo ? (
+      {logoUrl ? (
         <img
-          src={logo}
+          src={logoUrl}
           alt={platformName}
           className="size-9 shrink-0 rounded-lg object-contain"
         />

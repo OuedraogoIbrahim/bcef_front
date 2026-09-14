@@ -45,7 +45,14 @@ export function UserMenu({ links = [], showName = true, className }: UserMenuPro
   if (!user) return null;
 
   const name = fullName(user);
-  const roleLabel = role ? ROLE_LABEL[role as RoleSlug] : undefined;
+  const firstRole = Array.isArray(user.roles) ? user.roles[0] : null;
+  const roleName =
+    typeof firstRole === 'object' && firstRole !== null && 'name' in firstRole
+      ? (firstRole as { name: string }).name
+      : null;
+  const roleLabel = role
+    ? (ROLE_LABEL[role as RoleSlug] ?? roleName ?? (typeof role === 'string' ? role : undefined))
+    : undefined;
 
   const handleLogout = async () => {
     // La destination est calculée avant la purge : `space` repasse à null juste

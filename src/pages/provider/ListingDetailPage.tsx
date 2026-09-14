@@ -35,6 +35,7 @@ import { ConfirmDialog } from '@/components/shared/confirm-dialog';
 import { EmptyState } from '@/components/shared/empty-state';
 import { ImageUploader } from '@/components/shared/image-uploader';
 import { ListingGallery } from '@/components/shared/listing-gallery';
+import { OrangeMoneyGatewayForm } from '@/components/shared/orange-money-gateway-form';
 import { PageHeader } from '@/components/shared/page-header';
 import { PaymentInstructions } from '@/components/shared/payment-instructions';
 import { PriceTag } from '@/components/shared/price-tag';
@@ -43,7 +44,6 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
-  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -54,6 +54,7 @@ import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
 import { useAsync } from '@/hooks/use-async';
+import { useAuth } from '@/hooks/use-auth';
 import { storageUrl } from '@/lib/api-client';
 import {
   CATEGORY_TYPE_LABEL,
@@ -92,6 +93,8 @@ export function ListingDetailPage() {
 
   const listing = request.data;
 
+  const { user } = useAuth();
+
   /* Photos ---------------------------------------------------------------- */
   const [files, setFiles] = useState<File[]>([]);
   const [primaryIndex, setPrimaryIndex] = useState(0);
@@ -101,6 +104,7 @@ export function ListingDetailPage() {
   /* Paiement des frais ---------------------------------------------------- */
   const [isPaying, setIsPaying] = useState(false);
   const [initiation, setInitiation] = useState<PaymentInitiation | null>(null);
+  const [isGatewaySubmitting, setIsGatewaySubmitting] = useState(false);
 
   /* Suppression ----------------------------------------------------------- */
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -137,8 +141,7 @@ export function ListingDetailPage() {
   };
 
   /**
-   * Même logique que sur la liste : le mode de réponse décide de la suite, donc
-   * l'appel reste manuel plutôt que confié à `useAsyncAction`.
+   * Règle les frais de publication d'une annonce validée (Orange Money direct ou manuel).
    */
   const handlePay = async () => {
     if (!listing) return;
@@ -147,13 +150,6 @@ export function ListingDetailPage() {
 
     try {
       const result = await providerService.payPublicationFee(listing.id);
-
-      if (result.mode === 'gateway') {
-        notify.info('Redirection vers Orange Money…');
-        window.location.assign(result.payment_url);
-        return;
-      }
-
       setInitiation(result);
     } catch (cause) {
       notify.apiError(cause, "Le paiement n'a pas pu être initié.");
@@ -198,12 +194,12 @@ export function ListingDetailPage() {
         description={statusMeta.description}
         actions={
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" render={<Link to={paths.providerListings} />}>
+            <Button variant="outline" nativeButton={false} render={<Link to={paths.providerListings} />}>
               <ArrowLeftIcon />
               Mes annonces
             </Button>
             {isEditable ? (
-              <Button render={<Link to={paths.providerListingEdit(listing.id)} />}>
+              <Button nativeButton={false} render={<Link to={paths.providerListingEdit(listing.id)} />}>
                 <PencilIcon />
                 Modifier
               </Button>
@@ -275,8 +271,10 @@ export function ListingDetailPage() {
               La diffusion démarre dès confirmation du versement.
             </span>
             <Button size="sm" disabled={isPaying} onClick={() => void handlePay()}>
-              {isPaying ? <Spinner /> : <WalletIcon />}
-              Régler les frais
+              <span style={{ display: 'contents' }}>
+                {isPaying ? <Spinner /> : <WalletIcon />}
+              </span>
+              <span>Régler les frais</span>
             </Button>
           </AlertDescription>
         </Alert>
@@ -431,8 +429,10 @@ export function ListingDetailPage() {
                     disabled={isUploading}
                     onClick={() => void handleUpload()}
                   >
-                    {isUploading ? <Spinner /> : <ImagePlusIcon />}
-                    Envoyer {files.length} photo{files.length > 1 ? 's' : ''}
+                    <span style={{ display: 'contents' }}>
+                      {isUploading ? <Spinner /> : <ImagePlusIcon />}
+                    </span>
+                    <span>Envoyer {files.length} photo{files.length > 1 ? 's' : ''}</span>
                   </Button>
                 ) : null}
               </div>
@@ -517,7 +517,6 @@ export function ListingDetailPage() {
           </div>
 
           <div className="space-y-2 rounded-xl border bg-card p-5">
-            <h2 className="font-heading text-sm font-semibold">Actions</h2>
 
             {listing.status === 'awaiting_payment' ? (
               <Button
@@ -525,17 +524,20 @@ export function ListingDetailPage() {
                 disabled={isPaying}
                 onClick={() => void handlePay()}
               >
-                {isPaying ? <Spinner /> : <WalletIcon />}
-                Régler les frais
+                <span style={{ display: 'contents' }}>
+                  {isPaying ? <Spinner /> : <WalletIcon />}
+                </span>
+                <span>Régler les frais</span>
               </Button>
             ) : null}
 
             <Button
               variant="outline"
               className="w-full"
+              nativeButton={false}
               render={<Link to={paths.providerPayments} />}
             >
-              Mes règlements
+              Mes Règlements
             </Button>
 
             {isEditable ? (
@@ -558,38 +560,81 @@ export function ListingDetailPage() {
       </div>
 
       {/* ------------------------------------------------------------------ */}
-      {/* Paiement manuel                                                   */}
+      {/* Paiement — Dialog toujours dans l'arbre, contrôlée par open         */}
       {/* ------------------------------------------------------------------ */}
       <Dialog
         open={initiation !== null}
         onOpenChange={(open) => {
-          if (!open) {
+          if (!open && !isGatewaySubmitting) {
             setInitiation(null);
             void request.reload();
           }
         }}
       >
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Régler les frais de publication</DialogTitle>
-            <DialogDescription>
-              Effectuez le transfert, puis notre équipe rapproche le versement.
-              L'annonce est diffusée dès confirmation.
-            </DialogDescription>
-          </DialogHeader>
+        <DialogContent className="sm:max-w-2xl" translate="no">
+          {initiation && listing ? (
+            <>
+              <DialogHeader>
+                <DialogTitle>Régler les frais de publication</DialogTitle>
+                <DialogDescription>
+                  {initiation.mode === 'gateway'
+                    ? 'Paiement direct et sécurisé par Orange Money.'
+                    : 'Effectuez le transfert manuel puis contactez notre équipe.'}
+                </DialogDescription>
+              </DialogHeader>
 
-          {initiation?.mode === 'manual' ? (
-            <PaymentInstructions
-              instructions={initiation.instructions}
-              label={listing.title}
-            />
+              {initiation.mode === 'gateway' ? (
+                <OrangeMoneyGatewayForm
+                  amount={initiation.amount ?? listing.publication_fee ?? 0}
+                  currency={initiation.currency ?? 'XOF'}
+                  label={listing.title}
+                  defaultPhone={initiation.user_phone || user?.phone || ''}
+                  isSubmitting={isGatewaySubmitting}
+                  onSubmit={async ({ phone, otp }) => {
+                    setIsGatewaySubmitting(true);
+                    try {
+                      const res = await providerService.gatewayPayPublicationFee({
+                        listing_id: listing.id,
+                        phone,
+                        otp,
+                      });
+                      notify.success(res.message);
+                      await request.reload();
+                      setInitiation(null);
+                    } catch (cause) {
+                      notify.apiError(cause, 'Échec du paiement Orange Money.');
+                      throw cause;
+                    } finally {
+                      setIsGatewaySubmitting(false);
+                    }
+                  }}
+                  onCancel={() => {
+                    setInitiation(null);
+                  }}
+                />
+              ) : initiation.mode === 'manual' ? (
+                <>
+                  <PaymentInstructions
+                    instructions={initiation.instructions}
+                    label={listing.title}
+                  />
+
+                  <DialogFooter>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        setInitiation(null);
+                        void request.reload();
+                      }}
+                    >
+                      Fermer
+                    </Button>
+                  </DialogFooter>
+                </>
+              ) : null}
+            </>
           ) : null}
-
-          <DialogFooter>
-            <Button variant="outline" render={<DialogClose />}>
-              Fermer
-            </Button>
-          </DialogFooter>
         </DialogContent>
       </Dialog>
 

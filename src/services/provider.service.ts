@@ -6,6 +6,7 @@
 import apiClient from '@/lib/api-client';
 import type { ApiMessage, ApiResource, Paginated } from '@/types/api';
 import type {
+  Category,
   Company,
   DocumentAssignment,
   IdentityDocument,
@@ -39,17 +40,9 @@ export interface CompanyPayload {
 /**
  * KYC = pièce d'identité du dirigeant.
  *
- * ⚠️ Le backend ne demande ni IFU, ni RCCM, ni statut juridique (contrairement
- * à FRONTEND.md) : ces informations relèvent du profil entreprise.
- *
- * ⚠️ Deux défauts backend connus sur ce flux :
- *   - `POST /v1/provider/kyc` valide et insère `expires_at`, colonne absente de
- *     la table `identity_documents`, et n'alimente pas `front_file_path` qui est
- *     NOT NULL → l'insertion échoue (500).
- *   - `POST /v1/provider/kyc/file` écrit dans `file_path`, colonne également
- *     absente (les colonnes réelles sont `front_file_path` / `back_file_path`).
- * L'UI est construite pour le flux cible ; ces appels échoueront jusqu'au
- * correctif côté API.
+ * Flux en deux étapes :
+ *   1. POST /v1/provider/kyc        → déclarer type + numéro (sans fichier)
+ *   2. POST /v1/provider/kyc/file   → uploader le scan de la pièce
  */
 export interface KycPayload {
   document_type: IdentityDocumentType;
@@ -150,15 +143,18 @@ export const providerService = {
   },
 
   /**
-   * Étape 2 : upload du scan de la pièce.
-   * Le backend n'accepte qu'un seul fichier, sous le champ `file`.
+   * Étape 2 : upload du scan de la pièce (recto ou verso).
    */
-  async uploadKycFile(file: File): Promise<{ file_uploaded: boolean; status: string }> {
+  async uploadKycFile(
+    file: File,
+    side: 'front' | 'back' = 'front',
+  ): Promise<{ file_uploaded: boolean; side: string; status: string }> {
     const form = new FormData();
     form.append('file', file);
+    form.append('side', side);
 
     const { data } = await apiClient.post<
-      ApiResource<{ file_uploaded: boolean; status: string }>
+      ApiResource<{ file_uploaded: boolean; side: string; status: string }>
     >('/provider/kyc/file', form, { space: SPACE });
 
     return data.data;
@@ -167,6 +163,24 @@ export const providerService = {
   /* ---------------------------------------------------------------------- */
   /* Annonces                                                              */
   /* ---------------------------------------------------------------------- */
+
+  /**
+   * Catégories ouvertes à son activité, pour le formulaire d'annonce.
+   *
+   * ⚠️ Ne pas utiliser `catalogService.categories()` ici : il renvoie **toutes**
+   * les catégories actives, alors que l'API refuse à la validation toute
+   * catégorie hors du périmètre du rôle (un vendeur de véhicules ne publie pas
+   * d'électroménager). La liste vient donc du serveur, qui reste seul détenteur
+   * de la correspondance rôle → catégorie.
+   */
+  async categories(signal?: AbortSignal): Promise<Category[]> {
+    const { data } = await apiClient.get<ApiResource<Category[]>>(
+      '/provider/categories',
+      { space: SPACE, signal },
+    );
+
+    return data.data;
+  },
 
   async listings(filters: ProviderListingFilters = {}): Promise<Paginated<Listing>> {
     const { data } = await apiClient.get<Paginated<Listing>>('/provider/listings', {
@@ -289,6 +303,21 @@ export const providerService = {
     return data;
   },
 
+  /** Valide le paiement direct par Orange Money (numéro + OTP). */
+  async gatewayPayPublicationFee(payload: {
+    listing_id: number;
+    phone: string;
+    otp: string;
+  }): Promise<{ message: string; data: Payment; listing: Listing }> {
+    const { data } = await apiClient.post<{ message: string; data: Payment; listing: Listing }>(
+      '/provider/payments/gateway-pay',
+      payload,
+      { space: SPACE },
+    );
+
+    return data;
+  },
+
   /* ---------------------------------------------------------------------- */
   /* Documents administratifs assignés par l'admin                         */
   /* ---------------------------------------------------------------------- */
@@ -311,9 +340,14 @@ export const providerService = {
     return data.data;
   },
 
+  /**
+   * Dépose la note de réponse. Le champ suit le nommage de la base
+   * (`response_notes`, au pluriel) : l'API valide sur ce nom exact et renvoie
+   * ses erreurs 422 sous cette clé.
+   */
   async respondToDocument(
     id: number | string,
-    payload: { response_note?: string },
+    payload: { response_notes?: string },
   ): Promise<ApiMessage<DocumentAssignment>> {
     const { data } = await apiClient.post<ApiMessage<DocumentAssignment>>(
       `/provider/documents/${id}/respond`,

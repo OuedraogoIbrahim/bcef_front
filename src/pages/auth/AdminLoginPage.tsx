@@ -9,7 +9,7 @@ export function AdminLoginPage() {
     <LoginForm
       space="admin"
       title="Administration"
-      description="Espace réservé aux administrateurs BCEF."
+      description="Espace réservé aux administrateurs et au personnel autorisé."
       submitLabel="Accéder au back-office"
       footer={
         <span className="inline-flex items-center gap-1.5">

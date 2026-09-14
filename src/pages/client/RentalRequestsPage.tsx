@@ -15,7 +15,6 @@ import {
   CalendarClockIcon,
   CarIcon,
   InfoIcon,
-  PlusIcon,
   UserCheckIcon,
 } from 'lucide-react';
 
@@ -142,12 +141,6 @@ export function RentalRequestsPage() {
       <PageHeader
         title="Mes demandes de location"
         description="Suivez l'avancement de vos demandes de véhicule, avec ou sans chauffeur."
-        actions={
-          <Button render={<Link to={paths.clientNewRentalRequest} />}>
-            <PlusIcon />
-            Nouvelle demande
-          </Button>
-        }
       />
 
       {request.isLoading ? (
@@ -183,15 +176,9 @@ export function RentalRequestsPage() {
             description="Décrivez votre besoin de véhicule et vos dates : nous revenons vers vous avec une proposition."
             icon={CalendarClockIcon}
             action={
-              <div className="flex flex-wrap justify-center gap-2">
-                <Button render={<Link to={paths.clientNewRentalRequest} />}>
-                  <PlusIcon />
-                  Déposer une demande
-                </Button>
-                <Button variant="outline" render={<Link to={paths.rentals} />}>
-                  Voir les véhicules
-                </Button>
-              </div>
+              <Button variant="outline" render={<Link to={paths.rentals} />}>
+                Voir les véhicules
+              </Button>
             }
           />
         </>

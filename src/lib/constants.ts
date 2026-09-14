@@ -167,6 +167,21 @@ export const DRIVER_STATUS_META: Record<DriverStatus, StatusMeta> = {
   inactive: { label: 'Indisponible', tone: 'muted' },
 };
 
+/** Ordre d'affichage des statuts dans le filtre de la page chauffeurs. */
+export const DRIVER_STATUS_ORDER: DriverStatus[] = [
+  'available',
+  'on_mission',
+  'inactive',
+];
+
+/** Tris acceptés par `GET /v1/client/drivers` (appliqués côté serveur). */
+export const DRIVER_SORT_OPTIONS = [
+  { value: 'name_asc', label: 'Nom (A → Z)' },
+  { value: 'experience_desc', label: 'Plus expérimentés' },
+] as const;
+
+export type DriverSort = (typeof DRIVER_SORT_OPTIONS)[number]['value'];
+
 export const ASSIGNMENT_TYPE_LABEL: Record<AssignmentType, string> = {
   rental_mission: 'Mission de location',
   company_hiring: 'Mise à disposition entreprise',
@@ -192,6 +207,36 @@ export const LICENSE_TYPE_OPTIONS = [
   { value: 'F', label: 'F — Engins spéciaux' },
 ] as const;
 
+/**
+ * Valeurs de permis héritées, antérieures à l'adoption des catégories A-F.
+ *
+ * La migration `create_drivers_table` les annonce en commentaire (« Permis :
+ * léger, lourd, engin ») et la validation de `Admin\DriverController` les
+ * accepte toujours : elles peuvent donc être présentes en base et doivent
+ * rester lisibles à l'affichage.
+ */
+const LEGACY_LICENSE_LABEL: Record<string, string> = {
+  light: 'Véhicule léger',
+  heavy: 'Poids lourd',
+  heavy_machinery: 'Engin spécial',
+};
+
+/**
+ * Libellé court d'une catégorie de permis, pour les pastilles.
+ *
+ * Préfixe « Permis » sur les catégories connues (« Permis C »), libellé
+ * explicite sur les valeurs héritées, valeur brute en dernier recours — une
+ * saisie inattendue s'affiche telle quelle plutôt que sous un préfixe faux.
+ */
+export function licenseBadgeLabel(value: string): string {
+  const legacy = LEGACY_LICENSE_LABEL[value];
+  if (legacy) return legacy;
+
+  const isKnown = LICENSE_TYPE_OPTIONS.some((option) => option.value === value);
+
+  return isKnown ? `Permis ${value}` : value;
+}
+
 /* -------------------------------------------------------------------------- */
 /* Documents administratifs                                                   */
 /* -------------------------------------------------------------------------- */
@@ -200,7 +245,7 @@ export const DOCUMENT_ASSIGNMENT_STATUS_META: Record<
   DocumentAssignmentStatus,
   StatusMeta
 > = {
-  pending: { label: 'À traiter', tone: 'warning' },
+  sent: { label: 'Réponse attendue', tone: 'warning' },
   submitted: { label: 'Réponse transmise', tone: 'info' },
   approved: { label: 'Approuvée', tone: 'success' },
   rejected: { label: 'Rejetée', tone: 'danger' },
@@ -227,7 +272,6 @@ export const ROLE_LABEL: Record<RoleSlug, string> = {
   vehicle_seller: 'Vendeur de véhicules',
   appliance_seller: "Vendeur d'électroménager",
   transporter: 'Transporteur',
-  rental: 'Loueur de véhicules',
   client: 'Client',
 };
 
@@ -236,7 +280,6 @@ export const PROVIDER_ROLE_OPTIONS: Array<{ value: RoleSlug; label: string }> = 
   { value: 'vehicle_seller', label: ROLE_LABEL.vehicle_seller },
   { value: 'appliance_seller', label: ROLE_LABEL.appliance_seller },
   { value: 'transporter', label: ROLE_LABEL.transporter },
-  { value: 'rental', label: ROLE_LABEL.rental },
 ];
 
 /* -------------------------------------------------------------------------- */
@@ -324,6 +367,20 @@ export const KYC_FILE_RULES = {
   maxSizeBytes: 5 * 1024 * 1024,
   accept: 'image/jpeg,image/png,image/webp,application/pdf',
   mimes: ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'application/pdf'],
+} as const;
+
+/**
+ * Justificatif joint à la réponse d'un document administratif.
+ *
+ * Calqué sur `mimes:pdf,jpg,jpeg,png,doc,docx|max:10240` côté API : le WebP y
+ * est refusé — contrairement aux règles KYC — et les formats bureautiques
+ * acceptés, un document à retourner signé arrivant souvent en `.docx`.
+ */
+export const DOCUMENT_RESPONSE_FILE_RULES = {
+  maxSizeBytes: 10 * 1024 * 1024,
+  accept:
+    'application/pdf,image/jpeg,image/png,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  label: 'PDF, Word, JPG ou PNG',
 } as const;
 
 /* -------------------------------------------------------------------------- */

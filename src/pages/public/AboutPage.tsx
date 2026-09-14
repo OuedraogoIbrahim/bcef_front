@@ -246,10 +246,6 @@ export function AboutPage() {
           </div>
 
           <Separator className="my-6" />
-
-          <Button size="sm" render={<Link to={paths.contact} />}>
-            Nous écrire
-          </Button>
         </div>
       </Section>
     </>

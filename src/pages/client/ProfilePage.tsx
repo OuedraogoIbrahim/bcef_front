@@ -265,8 +265,10 @@ export function ProfilePage() {
                   type="submit"
                   disabled={!identityChanged || isSavingIdentity}
                 >
-                  {isSavingIdentity ? <Spinner /> : <SaveIcon />}
-                  Enregistrer
+                  <span style={{ display: 'contents' }}>
+                    {isSavingIdentity ? <Spinner /> : <SaveIcon />}
+                  </span>
+                  <span>Enregistrer</span>
                 </Button>
                 {identityChanged ? (
                   <Button
@@ -330,7 +332,7 @@ export function ProfilePage() {
                 <FormField
                   label="Nouveau mot de passe"
                   required
-                  error={passwordErrors.password}
+                  error={passwordErrors.password || passwordErrors.new_password}
                 >
                   {(control) => (
                     <Input
@@ -348,7 +350,10 @@ export function ProfilePage() {
                 <FormField
                   label="Confirmation"
                   required
-                  error={passwordErrors.password_confirmation}
+                  error={
+                    passwordErrors.password_confirmation ||
+                    passwordErrors.new_password_confirmation
+                  }
                 >
                   {(control) => (
                     <Input
@@ -369,8 +374,10 @@ export function ProfilePage() {
                 variant="outline"
                 disabled={!passwordComplete || isSavingPassword}
               >
-                {isSavingPassword ? <Spinner /> : <KeyRoundIcon />}
-                Modifier le mot de passe
+                <span style={{ display: 'contents' }}>
+                  {isSavingPassword ? <Spinner /> : <KeyRoundIcon />}
+                </span>
+                <span>Modifier le mot de passe</span>
               </Button>
             </FieldGroup>
           </form>
@@ -414,8 +421,10 @@ export function ProfilePage() {
               disabled={isUploading}
               onClick={() => fileInput.current?.click()}
             >
-              {isUploading ? <Spinner /> : <UploadIcon />}
-              Changer la photo
+              <span style={{ display: 'contents' }}>
+                {isUploading ? <Spinner /> : <UploadIcon />}
+              </span>
+              <span>Changer la photo</span>
             </Button>
 
             <p className="text-xs text-muted-foreground">

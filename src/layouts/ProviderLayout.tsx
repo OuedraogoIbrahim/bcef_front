@@ -116,7 +116,7 @@ function OnboardingBanner({
         tone="brand"
         message="Complétez votre profil entreprise pour pouvoir publier des annonces."
         action={
-          <Button size="sm" render={<Link to={paths.providerCompany} />}>
+          <Button size="sm" nativeButton={false} render={<Link to={paths.providerCompany} />}>
             Renseigner mon entreprise
           </Button>
         }
@@ -130,7 +130,7 @@ function OnboardingBanner({
         tone="brand"
         message="Transmettez votre pièce d'identité : la vérification est requise avant validation de vos annonces."
         action={
-          <Button size="sm" render={<Link to={paths.providerKyc} />}>
+          <Button size="sm" nativeButton={false} render={<Link to={paths.providerKyc} />}>
             Envoyer ma pièce
           </Button>
         }
@@ -148,7 +148,7 @@ function OnboardingBanner({
             : "Votre pièce d'identité a été rejetée. Transmettez un nouveau document."
         }
         action={
-          <Button size="sm" render={<Link to={paths.providerKyc} />}>
+          <Button size="sm" nativeButton={false} render={<Link to={paths.providerKyc} />}>
             Corriger
           </Button>
         }

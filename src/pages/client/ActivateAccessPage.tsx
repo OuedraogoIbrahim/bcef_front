@@ -20,7 +20,6 @@ import {
   ArrowRightIcon,
   BadgeCheckIcon,
   ClockIcon,
-  ExternalLinkIcon,
   InfoIcon,
   MessageCircleIcon,
   PhoneIcon,
@@ -28,6 +27,7 @@ import {
   UsersIcon,
 } from 'lucide-react';
 
+import { OrangeMoneyGatewayForm } from '@/components/shared/orange-money-gateway-form';
 import { PageHeader } from '@/components/shared/page-header';
 import { PaymentInstructions } from '@/components/shared/payment-instructions';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -68,7 +68,7 @@ const BENEFITS = [
 
 export function ActivateAccessPage() {
   const { user, hasLifetimeAccess, refreshUser } = useAuth();
-  const { platformName, supportPhone, clientLifetimeAccessFee, currency } = useSettings();
+  const { platformName, supportPhone, supportEmail, clientLifetimeAccessFee, currency } = useSettings();
   const [searchParams] = useSearchParams();
 
   const [initiation, setInitiation] = useState<PaymentInitiation | null>(null);
@@ -77,6 +77,7 @@ export function ActivateAccessPage() {
   const [isChecking, setIsChecking] = useState(false);
   /** Message du 422 : un paiement existe déjà, ce n'est pas une erreur. */
   const [notice, setNotice] = useState<string | null>(null);
+  const [isGatewaySubmitting, setIsGatewaySubmitting] = useState(false);
 
   /** Annonce d'où vient le client, pour l'y ramener une fois l'accès ouvert. */
   const redirect = searchParams.get('redirect');
@@ -110,8 +111,7 @@ export function ActivateAccessPage() {
       setInitiation(result);
 
       if (result.mode === 'gateway') {
-        notify.info('Redirection vers Orange Money…');
-        window.location.assign(result.payment_url);
+        notify.info('Mode Orange Money sélectionné. Veuillez saisir votre code OTP.');
         return;
       }
 
@@ -241,29 +241,27 @@ export function ActivateAccessPage() {
               label={`Accès à vie ${platformName}`}
             />
           ) : initiation?.mode === 'gateway' ? (
-            <div className="space-y-4 rounded-xl border bg-card p-6">
-              <h2 className="font-heading text-base font-semibold">
-                Paiement Orange Money en cours
-              </h2>
-              <p className="text-sm leading-relaxed text-muted-foreground">
-                Si la page de paiement ne s'est pas ouverte automatiquement,
-                utilisez le bouton ci-dessous. Votre accès s'ouvre dès la
-                confirmation du versement.
-              </p>
-              <Button
-                nativeButton={false}
-                render={
-                  <a
-                    href={initiation.payment_url}
-                    target="_blank"
-                    rel="noreferrer"
-                  />
+            <OrangeMoneyGatewayForm
+              amount={initiation.amount ?? clientLifetimeAccessFee}
+              currency={initiation.currency ?? currency}
+              label={`Accès à vie ${platformName}`}
+              defaultPhone={initiation.user_phone || user?.phone || ''}
+              isSubmitting={isGatewaySubmitting}
+              onSubmit={async ({ phone, otp }) => {
+                setIsGatewaySubmitting(true);
+                try {
+                  const res = await clientService.gatewayActivate({ phone, otp });
+                  notify.success(res.message);
+                  await refreshUser();
+                } catch (cause) {
+                  notify.apiError(cause, 'Échec du paiement Orange Money.');
+                  throw cause;
+                } finally {
+                  setIsGatewaySubmitting(false);
                 }
-              >
-                <ExternalLinkIcon />
-                Ouvrir la page de paiement
-              </Button>
-            </div>
+              }}
+              onCancel={() => setInitiation(null)}
+            />
           ) : (
             <div className="space-y-5 rounded-xl border bg-card p-6">
               <div className="space-y-1.5">
@@ -336,8 +334,10 @@ export function ActivateAccessPage() {
               onClick={() => void handleActivate()}
               disabled={isPending || initiation !== null || notice !== null}
             >
-              {isPending ? <Spinner /> : <SparklesIcon />}
-              {initiation || notice ? 'Paiement initié' : 'Régler mon accès'}
+              <span style={{ display: 'contents' }}>
+                {isPending ? <Spinner /> : <SparklesIcon />}
+              </span>
+              <span>{initiation || notice ? 'Paiement initié' : 'Régler mon accès'}</span>
             </Button>
 
             {initiation || notice ? (
@@ -348,8 +348,10 @@ export function ActivateAccessPage() {
                 onClick={() => void handleCheck()}
                 disabled={isChecking}
               >
-                {isChecking ? <Spinner /> : null}
-                J'ai payé — vérifier mon accès
+                <span style={{ display: 'contents' }}>
+                  {isChecking ? <Spinner /> : null}
+                </span>
+                <span>J'ai payé — vérifier mon accès</span>
               </Button>
             ) : null}
           </div>
@@ -368,13 +370,13 @@ export function ActivateAccessPage() {
                 <PhoneIcon className="size-3.5 text-muted-foreground" />
                 {supportPhone}
               </a>
-              <Link
-                to={paths.contact}
+              <a
+                href={`mailto:${supportEmail}`}
                 className="inline-flex items-center gap-1.5 text-sm font-medium hover:underline"
               >
                 <MessageCircleIcon className="size-3.5 text-muted-foreground" />
                 Écrire au support
-              </Link>
+              </a>
             </div>
           </div>
         </aside>

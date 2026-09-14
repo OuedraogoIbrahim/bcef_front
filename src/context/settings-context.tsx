@@ -20,6 +20,8 @@ export interface PlatformSettings {
   paymentGatewayActive: boolean;
   paymentOrangeMerchantNumber: string;
   paymentManualInstructions: string;
+  manualPaymentOrangeNumber: string;
+  manualPaymentAccountName: string;
   clientLifetimeAccessFee: number;
   rawSettings: Record<string, any>;
   isLoading: boolean;
@@ -36,6 +38,8 @@ const DEFAULT_SETTINGS: PlatformSettings = {
   paymentGatewayActive: false,
   paymentOrangeMerchantNumber: '',
   paymentManualInstructions: '',
+  manualPaymentOrangeNumber: '',
+  manualPaymentAccountName: '',
   clientLifetimeAccessFee: 10000,
   rawSettings: {},
   isLoading: true,
@@ -75,6 +79,10 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     settings.payment_orange_merchant_number || '';
   const paymentManualInstructions =
     settings.payment_manual_instructions || '';
+  const manualPaymentOrangeNumber =
+    settings.manual_payment_orange_number || settings.payment_orange_merchant_number || '';
+  const manualPaymentAccountName =
+    settings.manual_payment_account_name || '';
   const clientLifetimeAccessFee = Number(
     settings.client_lifetime_access_fee ?? 10000,
   );
@@ -91,6 +99,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         paymentGatewayActive,
         paymentOrangeMerchantNumber,
         paymentManualInstructions,
+        manualPaymentOrangeNumber,
+        manualPaymentAccountName,
         clientLifetimeAccessFee,
         rawSettings: settings,
         isLoading,

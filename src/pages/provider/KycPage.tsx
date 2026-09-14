@@ -5,18 +5,12 @@
  * l'administration refuse la publication. La page sert donc deux usages —
  * déposer la pièce, et suivre l'état de l'examen.
  *
- * ⚠️ Défauts backend connus sur les deux routes d'écriture (documentés dans
- * `provider.service.ts`) :
- *   — `POST /v1/provider/kyc` écrit `expires_at`, colonne absente de la table,
- *     et ne remplit pas `front_file_path` qui est NOT NULL → 500 ;
- *   — `POST /v1/provider/kyc/file` écrit dans `file_path`, colonne absente
- *     (les vraies colonnes sont `front_file_path` / `back_file_path`) → 500.
+ * Flux en deux étapes :
+ *   1. POST /v1/provider/kyc       → type + numéro de pièce (données uniquement)
+ *   2. POST /v1/provider/kyc/file  → scan/photo du document
  *
- * `GET /v1/provider/kyc` fonctionne. La page est donc écrite pour rester
- * utilisable en lecture, et pour **échouer proprement** à l'envoi : un 500 est
- * présenté comme une indisponibilité du service avec le contact du support,
- * jamais comme une erreur de saisie du fournisseur. `expires_at` n'est
- * volontairement pas envoyé — le champ n'existe pas côté base.
+ * `GET /v1/provider/kyc` renvoie le document courant avec son statut
+ * (pending / approved / rejected) et les chemins des fichiers uploadés.
  */
 
 import { useRef, useState } from 'react';
@@ -75,7 +69,8 @@ function isServerFault(cause: unknown): boolean {
 
 export function KycPage() {
   const { platformName, supportPhone, supportEmail } = useSettings();
-  const fileInput = useRef<HTMLInputElement>(null);
+  const frontFileInput = useRef<HTMLInputElement>(null);
+  const backFileInput = useRef<HTMLInputElement>(null);
 
   const request = useAsync(() => providerService.kyc(), []);
   const identity = request.data;
@@ -84,7 +79,8 @@ export function KycPage() {
   const [documentNumber, setDocumentNumber] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
   const [isSaving, setIsSaving] = useState(false);
-  const [isUploading, setIsUploading] = useState(false);
+  const [uploadingSide, setUploadingSide] = useState<'front' | 'back' | null>(null);
+  const isUploading = uploadingSide !== null;
   /** Renseigné quand une route d'écriture répond 5xx. */
   const [serviceDown, setServiceDown] = useState(false);
 
@@ -106,7 +102,7 @@ export function KycPage() {
       });
 
       request.setData(saved);
-      notify.success('Pièce d\'identité enregistrée. Envoyez maintenant le scan.');
+      notify.success('Pièce d\'identité enregistrée. Envoyez maintenant les scans.');
     } catch (cause) {
       if (isServerFault(cause)) {
         setServiceDown(true);
@@ -120,7 +116,10 @@ export function KycPage() {
     }
   };
 
-  const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (
+    event: React.ChangeEvent<HTMLInputElement>,
+    side: 'front' | 'back',
+  ) => {
     const file = event.target.files?.[0];
     // Réinitialisé tout de suite : rechoisir le même fichier après un échec
     // doit redéclencher l'événement.
@@ -135,11 +134,15 @@ export function KycPage() {
     }
 
     setServiceDown(false);
-    setIsUploading(true);
+    setUploadingSide(side);
 
     try {
-      await providerService.uploadKycFile(file);
-      notify.success('Scan envoyé. Votre pièce part en vérification.');
+      await providerService.uploadKycFile(file, side);
+      notify.success(
+        side === 'front'
+          ? 'Recto envoyé avec succès.'
+          : 'Verso envoyé avec succès.',
+      );
       await request.reload();
     } catch (cause) {
       if (isServerFault(cause)) {
@@ -149,7 +152,7 @@ export function KycPage() {
         notify.apiError(cause, "Le scan n'a pas pu être envoyé.");
       }
     } finally {
-      setIsUploading(false);
+      setUploadingSide(null);
     }
   };
 
@@ -373,8 +376,10 @@ export function KycPage() {
                 </div>
 
                 <Button type="submit" disabled={!complete || isSaving}>
-                  {isSaving ? <Spinner /> : <SendIcon />}
-                  Enregistrer la pièce
+                  <span style={{ display: 'contents' }}>
+                    {isSaving ? <Spinner /> : <SendIcon />}
+                  </span>
+                  <span>Enregistrer la pièce</span>
                 </Button>
               </FieldGroup>
             )}
@@ -391,16 +396,59 @@ export function KycPage() {
               </h2>
               <p className="text-xs text-muted-foreground">
                 Photo ou PDF lisible, coins visibles —{' '}
-                {formatFileSize(KYC_FILE_RULES.maxSizeBytes)} maximum.
+                {formatFileSize(KYC_FILE_RULES.maxSizeBytes)} maximum par fichier.
               </p>
             </div>
 
             <Separator />
 
-            {frontUrl || backUrl ? (
-              <ul className="flex flex-wrap gap-3">
-                {frontUrl ? (
-                  <li>
+            {!identity ? (
+              <p className="rounded-lg border border-dashed bg-muted/30 p-4 text-xs text-muted-foreground">
+                Veuillez d'abord enregistrer les informations de votre pièce ci-dessus (Étape 1) avant de téléverser les scans.
+              </p>
+            ) : null}
+
+            <input
+              ref={frontFileInput}
+              type="file"
+              accept={KYC_FILE_RULES.accept}
+              hidden
+              onChange={(event) => void handleFileChange(event, 'front')}
+            />
+
+            <input
+              ref={backFileInput}
+              type="file"
+              accept={KYC_FILE_RULES.accept}
+              hidden
+              onChange={(event) => void handleFileChange(event, 'back')}
+            />
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {/* Carte Recto */}
+              <div className="flex flex-col justify-between space-y-4 rounded-lg border bg-muted/20 p-4">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-heading text-sm font-semibold">
+                      Recto (face avant)
+                    </span>
+                    {frontUrl ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                        <BadgeCheckIcon className="size-3" /> Transmis
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center rounded-full bg-destructive/10 px-2 py-0.5 text-[11px] font-medium text-destructive">
+                        Requis
+                      </span>
+                    )}
+                  </div>
+                  {/* <p className="text-xs text-muted-foreground">
+                    Photo nette de la face avant comprenant la photo et les informations d'état civil.
+                  </p> */}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {frontUrl ? (
                     <Button
                       variant="outline"
                       size="sm"
@@ -412,10 +460,48 @@ export function KycPage() {
                       <FileTextIcon />
                       Voir le recto
                     </Button>
-                  </li>
-                ) : null}
-                {backUrl ? (
-                  <li>
+                  ) : null}
+
+                  <Button
+                    variant={frontUrl ? 'outline' : 'default'}
+                    size="sm"
+                    disabled={!identity || isUploading || identity?.status === 'approved'}
+                    onClick={() => frontFileInput.current?.click()}
+                  >
+                    <span style={{ display: 'contents' }}>
+                      {uploadingSide === 'front' ? <Spinner /> : <UploadIcon />}
+                    </span>
+                    <span>{frontUrl ? 'Remplacer le recto' : 'Envoyer le recto'}</span>
+                  </Button>
+                </div>
+              </div>
+
+              {/* Carte Verso */}
+              <div className="flex flex-col justify-between space-y-4 rounded-lg border bg-muted/20 p-4">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-heading text-sm font-semibold">
+                      Verso (face arrière)
+                    </span>
+                    {backUrl ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                        <BadgeCheckIcon className="size-3" /> Transmis
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                        {documentType === 'passport' ? 'Non requis' : 'Recommandé'}
+                      </span>
+                    )}
+                  </div>
+                  {/* <p className="text-xs text-muted-foreground">
+                    {documentType === 'passport'
+                      ? 'Généralement non requis pour un passeport standard.'
+                      : 'Indispensable pour la CNIB.'}
+                  </p> */}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {backUrl ? (
                     <Button
                       variant="outline"
                       size="sm"
@@ -427,31 +513,22 @@ export function KycPage() {
                       <FileTextIcon />
                       Voir le verso
                     </Button>
-                  </li>
-                ) : null}
-              </ul>
-            ) : (
-              <p className="rounded-lg border border-dashed bg-muted/30 p-4 text-xs text-muted-foreground">
-                Aucun scan reçu pour le moment.
-              </p>
-            )}
+                  ) : null}
 
-            <input
-              ref={fileInput}
-              type="file"
-              accept={KYC_FILE_RULES.accept}
-              hidden
-              onChange={(event) => void handleFileChange(event)}
-            />
-
-            <Button
-              variant={frontUrl ? 'outline' : 'default'}
-              disabled={isUploading || identity?.status === 'approved'}
-              onClick={() => fileInput.current?.click()}
-            >
-              {isUploading ? <Spinner /> : <UploadIcon />}
-              {frontUrl ? 'Remplacer le scan' : 'Envoyer le scan'}
-            </Button>
+                  <Button
+                    variant={backUrl ? 'outline' : 'outline'}
+                    size="sm"
+                    disabled={!identity || isUploading || identity?.status === 'approved'}
+                    onClick={() => backFileInput.current?.click()}
+                  >
+                    <span style={{ display: 'contents' }}>
+                      {uploadingSide === 'back' ? <Spinner /> : <UploadIcon />}
+                    </span>
+                    <span>{backUrl ? 'Remplacer le verso' : 'Envoyer le verso'}</span>
+                  </Button>
+                </div>
+              </div>
+            </div>
 
             {identity?.status === 'approved' ? (
               <p className="text-xs text-muted-foreground">
@@ -498,6 +575,7 @@ export function KycPage() {
               variant="ghost"
               size="sm"
               className="w-full"
+              nativeButton={false}
               render={<Link to={paths.providerCompany} />}
             >
               Compléter mon profil entreprise

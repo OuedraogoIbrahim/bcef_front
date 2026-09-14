@@ -34,7 +34,8 @@ import { CATEGORY_TYPE_LABEL, OWNER_TYPE_LABEL } from '@/lib/constants';
 import { formatDate, formatNumber } from '@/lib/format';
 import { catalogService } from '@/services/catalog.service';
 import { paths } from '@/routes/paths';
-import type { Listing, ListingAttributes } from '@/types/models';
+import { useSettings } from '@/context/settings-context';
+import type { Company, Listing, ListingAttributes } from '@/types/models';
 
 /**
  * Libellés des attributs libres les plus courants. Une clé absente de la table
@@ -149,6 +150,8 @@ function MetaRow({ listing }: { listing: Listing }) {
 
 export function ListingDetailPage() {
   const { id } = useParams<{ id: string }>();
+  // const { platformName, supportPhone, supportWhatsapp, supportEmail } = useSettings();
+  const { supportPhone, supportWhatsapp, supportEmail } = useSettings();
 
   const request = useAsync(
     (signal) => catalogService.listing(id ?? '', signal),
@@ -191,7 +194,25 @@ export function ListingDetailPage() {
   const attributes = Object.entries(listing.attributes ?? {}).filter(
     ([, value]) => value !== null && value !== '',
   );
-  const company = listing.user?.company ?? null;
+
+  /**
+   * Annonce publiée par l'admin (user_id null) → fournisseur BCEF.
+   * On construit un objet Company factice avec les coordonnées de support
+   * pour que ContactGate et le bloc fournisseur affichent les bonnes infos.
+   */
+  const isAdminListing = !listing.user;
+  const bcefCompany: Company = {
+    id: 0,
+    user_id: 0,
+    company_name: "BCEF",
+    // company_name: platformName,
+    contact_1: supportPhone || null,
+    whatsapp_contact: supportWhatsapp || null,
+    email: supportEmail || null,
+    city: null,
+    description: null,
+  };
+  const company: Company | null = listing.user?.company ?? (isAdminListing ? bcefCompany : null);
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-6 sm:py-8">

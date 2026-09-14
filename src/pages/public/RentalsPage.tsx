@@ -11,7 +11,6 @@ import {
   BadgeCheckIcon,
   CarIcon,
   ClockIcon,
-  FileTextIcon,
   UserCheckIcon,
 } from 'lucide-react';
 
@@ -19,7 +18,6 @@ import { Section, SectionHeading } from '@/components/shared/section';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { useAsync } from '@/hooks/use-async';
-import { useAuth } from '@/hooks/use-auth';
 import { catalogService } from '@/services/catalog.service';
 import { paths } from '@/routes/paths';
 
@@ -47,7 +45,6 @@ const GUARANTEES = [
 ];
 
 export function RentalsPage() {
-  const { isAuthenticated, isClient } = useAuth();
 
   const rentals = useAsync(
     (signal) =>
@@ -80,20 +77,6 @@ export function RentalsPage() {
               tarif avant le départ.
             </p>
             <div className="flex flex-wrap gap-2 pt-1">
-              <Button
-                render={
-                  <Link
-                    to={
-                      isAuthenticated && isClient
-                        ? paths.clientNewRentalRequest
-                        : `${paths.login}?redirect=${encodeURIComponent(paths.clientNewRentalRequest)}`
-                    }
-                  />
-                }
-              >
-                <FileTextIcon />
-                Demander un véhicule
-              </Button>
               <Button
                 variant="outline"
                 render={<Link to={`${paths.catalog}?type=rental`} />}

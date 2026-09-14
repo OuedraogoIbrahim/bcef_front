@@ -268,8 +268,10 @@ export function NewRentalRequestPage() {
             </FormField>
 
             <Button type="submit" size="lg" disabled={!complete || isPending}>
-              {isPending ? <Spinner /> : <SendIcon />}
-              Envoyer ma demande
+              <span style={{ display: 'contents' }}>
+                {isPending ? <Spinner /> : <SendIcon />}
+              </span>
+              <span>Envoyer ma demande</span>
             </Button>
           </FieldGroup>
         </form>
