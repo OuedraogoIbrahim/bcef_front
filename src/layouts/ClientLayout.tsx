@@ -8,7 +8,6 @@ import { Link } from 'react-router-dom';
 import {
   CreditCardIcon,
   LayoutDashboardIcon,
-  ListChecksIcon,
   SearchIcon,
   SparklesIcon,
   UserIcon,
