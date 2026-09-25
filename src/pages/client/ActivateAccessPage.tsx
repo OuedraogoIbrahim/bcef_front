@@ -269,8 +269,8 @@ export function ActivateAccessPage() {
                   Ce que l'accès débloque
                 </h2>
                 <p className="text-sm text-muted-foreground">
-                  Le catalogue et les prix restent libres d'accès. Seules les
-                  coordonnées sont réservées aux comptes activés.
+                  L'accès complet au catalogue, aux annonces et aux coordonnées
+                  directes des fournisseurs est réservé aux comptes activés.
                 </p>
               </div>
 

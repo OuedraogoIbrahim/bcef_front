@@ -30,7 +30,7 @@ const NAV: DashboardNavGroup[] = [
         icon: LayoutDashboardIcon,
         exact: true,
       },
-      { label: 'Demandes de location', to: paths.clientRentalRequests, icon: ListChecksIcon },
+      // { label: 'Demandes de location', to: paths.clientRentalRequests, icon: ListChecksIcon },
       { label: 'Mes paiements', to: paths.clientPayments, icon: CreditCardIcon },
     ],
   },
@@ -60,8 +60,8 @@ export function ClientLayout() {
       <p className="flex items-center gap-2 text-sm">
         <SparklesIcon className="size-4 shrink-0" />
         <span>
-          Votre accès à vie n'est pas encore actif : les coordonnées des fournisseurs
-          restent masquées.
+          Votre accès à vie n'est pas encore actif : activez-le pour accéder aux annonces
+          et contacter directement les fournisseurs.
         </span>
       </p>
       <Button size="sm" render={<Link to={paths.clientActivate} />}>

@@ -22,6 +22,7 @@ import { notify } from '@/lib/notify';
 import { fullName } from '@/lib/format';
 import { SPACE_HOME_PATH } from '@/types/auth';
 import type { AuthSpace } from '@/types/auth';
+import { paths } from '@/routes/paths';
 
 import { AuthError, AuthHeading, PasswordInput } from './auth-parts';
 
@@ -61,10 +62,13 @@ export function LoginForm({
 
     notify.success(`Bienvenue, ${fullName(user)}`);
 
-    // `ProtectedRoute` dépose la page demandée dans `?redirect=` ; sans elle on
-    // atterrit sur l'accueil de l'espace.
+    // Un client sans accès à vie doit directement être orienté vers la page d'activation
     const redirect = searchParams.get('redirect');
-    navigate(redirect || SPACE_HOME_PATH[space], { replace: true });
+    const destination =
+      space === 'client' && !user.has_lifetime_access
+        ? paths.clientActivate
+        : redirect || SPACE_HOME_PATH[space];
+    navigate(destination, { replace: true });
   };
 
   return (

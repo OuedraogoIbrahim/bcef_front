@@ -13,7 +13,6 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   CreditCardIcon,
   MenuIcon,
-  ReceiptTextIcon,
   SparklesIcon,
   UserIcon,
 } from 'lucide-react';
@@ -45,13 +44,12 @@ const NAV_ITEMS: NavItem[] = [
   { label: 'Annonces', to: paths.catalog },
   { label: 'Locations', to: paths.rentals },
   { label: 'Transport', to: paths.transport },
-  { label: 'Chauffeurs', to: paths.drivers },
+  { label: 'Conducteurs', to: paths.drivers },
   { label: 'À propos', to: paths.about },
 ];
 
 const CLIENT_MENU_LINKS: UserMenuLink[] = [
   { label: 'Mon espace', to: paths.clientHome, icon: <UserIcon /> },
-  { label: 'Mes demandes', to: paths.clientRentalRequests, icon: <ReceiptTextIcon /> },
   { label: 'Mes paiements', to: paths.clientPayments, icon: <CreditCardIcon /> },
 ];
 
@@ -109,8 +107,8 @@ export function PublicLayout() {
       ) : null}
 
       <header className="sticky top-0 z-40 border-b bg-background/85 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-7xl items-center gap-3 px-4">
-          <Logo />
+        <div className="mx-auto flex h-16 sm:h-20 max-w-7xl items-center gap-3 px-4">
+          <Logo size="md" />
 
           <nav
             aria-label="Navigation principale"
@@ -200,7 +198,7 @@ function PublicFooter() {
     <footer className="border-t bg-muted/30">
       <div className="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:grid-cols-2 lg:grid-cols-4">
         <div className="space-y-3">
-          <Logo to={null} />
+          <Logo to={null} size="lg" />
           <p className="max-w-xs text-sm text-muted-foreground">{PLATFORM.tagline}</p>
         </div>
 
@@ -210,7 +208,7 @@ function PublicFooter() {
             { label: 'Toutes les annonces', to: paths.catalog },
             { label: 'Location de véhicules', to: paths.rentals },
             { label: 'Transport de marchandises', to: paths.transport },
-            { label: 'Chauffeurs qualifiés', to: paths.drivers },
+            { label: 'Conducteurs qualifiés', to: paths.drivers },
           ]}
         />
 

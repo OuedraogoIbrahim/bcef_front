@@ -145,6 +145,18 @@ apiClient.interceptors.response.use(
       return Promise.reject(error);
     }
 
+    if (
+      config &&
+      status === 403 &&
+      error.response?.data?.code === API_ERROR_CODE.lifetimeAccessRequired
+    ) {
+      if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/mon-compte/activation')) {
+        window.location.assign('/mon-compte/activation');
+      }
+
+      return Promise.reject(error);
+    }
+
     if (status === 401 && config && !config.skipAuthRedirect) {
       const space = config.space ?? resolveSpaceFromUrl(config.url);
 

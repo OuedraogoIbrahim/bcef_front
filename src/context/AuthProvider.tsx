@@ -180,11 +180,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const refreshUser = useCallback(async (): Promise<User | null> => {
     if (!state.space) return null;
 
-    const user = await authService.me(state.space);
-    saveUser(state.space, user);
-    setState((current) => ({ ...current, user }));
+    try {
+      const user = await authService.me(state.space);
+      saveUser(state.space, user);
+      setState((current) => ({ ...current, user }));
 
-    return user;
+      return user;
+    } catch (error) {
+      if (isAccountDeactivatedError(error)) {
+        setDeactivatedSpace(state.space);
+      }
+      throw error;
+    }
   }, [state.space]);
 
   const setUser = useCallback(

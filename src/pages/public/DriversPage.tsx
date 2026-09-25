@@ -1,5 +1,5 @@
 /**
- * Chauffeurs professionnels — liste filtrable.
+ * Conducteurs professionnels — liste filtrable.
  *
  * Même patron que le catalogue (`CatalogPage`) : les filtres vivent dans la
  * query string, une recherche est donc partageable et le retour arrière du
@@ -11,7 +11,7 @@
  * réduite (ni notes internes, ni plan de charge) et le téléphone n'apparaît
  * qu'aux comptes ayant réglé l'accès à vie.
  *
- * Par défaut, **tous** les statuts sont affichés : un chauffeur en mission
+ * Par défaut, **tous** les statuts sont affichés : un conducteur en mission
  * reste une information utile, et masquer le vivier derrière un filtre par
  * défaut donnerait une page vide sans expliquer pourquoi.
  */
@@ -163,13 +163,13 @@ export function DriversPage() {
       {/* ------------------------------------------------------------------ */}
       <div className="mb-6 space-y-2">
         <h1 className="font-heading text-2xl font-semibold tracking-tight sm:text-3xl">
-          Chauffeurs professionnels
+          Conducteurs professionnels
         </h1>
         <p className="text-sm text-muted-foreground">
           {drivers.isLoading
             ? 'Chargement du vivier…'
             : paginator
-              ? `${formatNumber(paginator.total)} chauffeur${paginator.total > 1 ? 's' : ''} vérifié${paginator.total > 1 ? 's' : ''} par ${platformName} — permis et identité contrôlés avant l'entrée au vivier.`
+              ? `${formatNumber(paginator.total)} conducteurs${paginator.total > 1 ? 's' : ''} vérifié${paginator.total > 1 ? 's' : ''} par ${platformName} — permis et identité contrôlés avant l'entrée au vivier.`
               : 'Vivier indisponible'}
         </p>
       </div>
@@ -227,7 +227,7 @@ export function DriversPage() {
               />
               <SheetContent side="left" className="w-[88vw] max-w-sm overflow-y-auto">
                 <SheetHeader>
-                  <SheetTitle>Filtrer les chauffeurs</SheetTitle>
+                  <SheetTitle>Filtrer les conducteurs</SheetTitle>
                 </SheetHeader>
                 <div className="px-4 pb-6">{panel}</div>
               </SheetContent>
@@ -270,7 +270,7 @@ export function DriversPage() {
                 value={filters.sort}
                 onValueChange={(sort) => patchFilters({ sort: sort ?? 'name_asc' })}
                 clearable={false}
-                aria-label="Trier les chauffeurs"
+                aria-label="Trier les conducteurs"
                 className="w-44"
               />
             </div>
@@ -296,11 +296,11 @@ export function DriversPage() {
           ) : results.length === 0 ? (
             <EmptyState
               icon={SearchXIcon}
-              title="Aucun chauffeur ne correspond"
+              title="Aucun conducteur ne correspond"
               description={
                 filtersActive
                   ? 'Élargissez votre recherche en retirant un ou plusieurs filtres.'
-                  : 'Aucun chauffeur n’est référencé pour le moment.'
+                  : 'Aucun conducteur n’est référencé pour le moment.'
               }
               action={
                 filtersActive ? (
@@ -328,7 +328,7 @@ export function DriversPage() {
                   to={paginator.to}
                   onPageChange={goToPage}
                   disabled={drivers.isRefreshing}
-                  itemLabel="chauffeurs"
+                  itemLabel="conducteurs"
                 />
               ) : null}
             </>
@@ -337,11 +337,11 @@ export function DriversPage() {
       </div>
 
       {/* ------------------------------------------------------------------ */}
-      {/* Chauffeurs — candidature                                          */}
+      {/* Conducteurs — candidature                                          */}
       {/* ------------------------------------------------------------------ */}
       <div className="mt-12 rounded-2xl border border-dashed bg-brand-muted/40 p-6 text-center sm:p-8">
         <h2 className="font-heading text-xl font-semibold tracking-tight">
-          Vous êtes chauffeur professionnel ?
+          Vous êtes conducteur professionnel ?
         </h2>
         <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
           Les candidatures sont enregistrées par notre équipe. Envoyez votre

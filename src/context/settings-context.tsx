@@ -29,11 +29,11 @@ export interface PlatformSettings {
 }
 
 const DEFAULT_SETTINGS: PlatformSettings = {
-  platformName: PLATFORM.name,
+  platformName: '',
   logo: '',
-  supportPhone: PLATFORM.supportPhone,
-  supportWhatsapp: PLATFORM.supportPhone,
-  supportEmail: PLATFORM.supportEmail,
+  supportPhone: '',
+  supportWhatsapp: '',
+  supportEmail: '',
   currency: 'XOF',
   paymentGatewayActive: false,
   paymentOrangeMerchantNumber: '',
@@ -67,14 +67,18 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     void fetchSettings();
   }, [fetchSettings]);
 
-  const platformName = settings.platform_name || PLATFORM.name;
+  const platformName = settings.platform_name || (isLoading ? '' : PLATFORM.name);
   const logo = settings.logo || '';
-  const supportPhone = settings.support_phone || PLATFORM.supportPhone;
+  const supportPhone = settings.support_phone || (isLoading ? '' : PLATFORM.supportPhone);
   const supportWhatsapp =
-    settings.support_whatsapp || settings.support_phone || PLATFORM.supportPhone;
-  const supportEmail = settings.support_email || PLATFORM.supportEmail;
+    settings.support_whatsapp || (isLoading ? '' : settings.support_phone || PLATFORM.supportPhone);
+  const supportEmail = settings.support_email || (isLoading ? '' : PLATFORM.supportEmail);
   const currency = settings.currency || 'XOF';
-  const paymentGatewayActive = Boolean(settings.payment_gateway_active);
+  const paymentGatewayActive =
+    settings.payment_gateway_active === true ||
+    settings.payment_gateway_active === 'true' ||
+    settings.payment_gateway_active === 1 ||
+    settings.payment_gateway_active === '1';
   const paymentOrangeMerchantNumber =
     settings.payment_orange_merchant_number || '';
   const paymentManualInstructions =

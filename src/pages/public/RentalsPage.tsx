@@ -1,5 +1,5 @@
 /**
- * Vitrine « Location de véhicules avec chauffeur ».
+ * Vitrine « Location de véhicules avec conducteur ».
  *
  * Les offres de location sont créées exclusivement par BCEF (flotte propre ou
  * véhicules de partenaires) : la page se contente donc de filtrer le catalogue
@@ -18,33 +18,36 @@ import { Section, SectionHeading } from '@/components/shared/section';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { useAsync } from '@/hooks/use-async';
+import { useSettings } from '@/context/settings-context';
 import { catalogService } from '@/services/catalog.service';
 import { paths } from '@/routes/paths';
 
 import { ListingCollection } from './listing-collection';
 
-const GUARANTEES = [
-  {
-    icon: BadgeCheckIcon,
-    title: 'Véhicules vérifiés',
-    description:
-      'Flotte BCEF ou partenaires référencés : entretien et assurance contrôlés avant mise en location.',
-  },
-  {
-    icon: UserCheckIcon,
-    title: 'Chauffeurs qualifiés',
-    description:
-      'Permis en règle et expérience validée. Le chauffeur est affecté par BCEF selon votre trajet.',
-  },
-  {
-    icon: ClockIcon,
-    title: 'Réponse rapide',
-    description:
-      'Une demande envoyée est traitée par notre équipe puis confirmée avec le tarif définitif.',
-  },
-];
-
 export function RentalsPage() {
+  const { platformName } = useSettings();
+  const name = platformName || 'BCEF';
+
+  const guarantees = [
+    {
+      icon: BadgeCheckIcon,
+      title: 'Véhicules vérifiés',
+      description:
+        `Flotte ${name} ou partenaires référencés : entretien et assurance contrôlés avant mise en location.`,
+    },
+    {
+      icon: UserCheckIcon,
+      title: 'Conducteurs qualifiés',
+      description:
+        `Permis en règle et expérience validée. Le conducteur est affecté par ${name} selon votre trajet.`,
+    },
+    {
+      icon: ClockIcon,
+      title: 'Réponse rapide',
+      description:
+        'Une demande envoyée est traitée par notre équipe puis confirmée avec le tarif définitif.',
+    },
+  ];
 
   const rentals = useAsync(
     (signal) =>
@@ -66,14 +69,14 @@ export function RentalsPage() {
           <div className="relative max-w-2xl space-y-4">
             <Badge variant="secondary" className="gap-1.5">
               <CarIcon className="size-3" />
-              Location avec chauffeur
+              Location avec conducteur
             </Badge>
             <h1 className="font-heading text-3xl font-semibold tracking-tight text-balance sm:text-4xl">
-              Un véhicule et un chauffeur, pour la journée ou le trajet
+              Un véhicule et un conducteur, pour la journée ou le trajet
             </h1>
             <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">
               Berlines, 4×4, utilitaires et minibus. Vous décrivez votre besoin,
-              BCEF affecte le véhicule et le chauffeur, puis vous confirme le
+              {name} affecte le véhicule et le conducteur, puis vous confirme le
               tarif avant le départ.
             </p>
             <div className="flex flex-wrap gap-2 pt-1">
@@ -125,10 +128,10 @@ export function RentalsPage() {
         <SectionHeading
           centered
           eyebrow="Nos engagements"
-          title="Ce que BCEF prend en charge"
+          title={`Ce que ${name} prend en charge`}
         />
         <div className="grid gap-4 sm:grid-cols-3">
-          {GUARANTEES.map((item) => (
+          {guarantees.map((item) => (
             <div key={item.title} className="rounded-xl border bg-card p-5">
               <span className="mb-3 grid size-10 place-items-center rounded-xl bg-brand-muted text-brand-foreground">
                 <item.icon className="size-5" />

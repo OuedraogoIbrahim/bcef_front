@@ -59,8 +59,8 @@ const UNIVERSES = [
     to: paths.transport,
   },
   {
-    label: 'Location avec chauffeur',
-    description: 'Flotte BCEF et partenaires, chauffeurs qualifiés.',
+    label: 'Location avec conducteur',
+    description: 'Flotte BCEF et partenaires, conducteurs qualifiés.',
     icon: UsersRoundIcon,
     to: paths.rentals,
   },
@@ -135,7 +135,7 @@ export function HomePage() {
 
           <p className="mx-auto mt-4 max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-base">
             Véhicules, électroménager, transport de marchandises et location avec
-            chauffeur : {platformName} rassemble les fournisseurs vérifiés du
+            conducteur : {platformName} rassemble les fournisseurs vérifiés du
             Burkina Faso et vous met en contact direct avec eux.
           </p>
 

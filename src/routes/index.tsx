@@ -242,18 +242,20 @@ const adminRoutes = [
 export const router = createBrowserRouter([
   /* Connexion & inscription — hors layout public pour occuper tout l'écran. */
   {
-    element: <GuestRoute space="client" />,
+    element: <AuthLayout space="client" />,
     errorElement: <RouteError />,
     children: [
       {
-        element: <AuthLayout space="client" />,
-        children: [
-          { path: paths.login, element: lazyPage(() => import('@/pages/auth/ClientLoginPage')) },
-          {
-            path: paths.register,
-            element: lazyPage(() => import('@/pages/auth/RegisterPage')),
-          },
-        ],
+        path: paths.login,
+        element: (
+          <GuestRoute space="client">
+            {lazyPage(() => import('@/pages/auth/ClientLoginPage'))}
+          </GuestRoute>
+        ),
+      },
+      {
+        path: paths.register,
+        element: lazyPage(() => import('@/pages/auth/RegisterPage')),
       },
     ],
   },

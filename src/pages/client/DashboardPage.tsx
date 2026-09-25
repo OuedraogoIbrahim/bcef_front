@@ -95,12 +95,12 @@ export function DashboardPage() {
       {hasLifetimeAccess ? null : (
         <Alert>
           <SparklesIcon />
-          <AlertTitle>Débloquez les coordonnées des fournisseurs</AlertTitle>
+          <AlertTitle>Activez votre accès pour accéder aux annonces</AlertTitle>
           <AlertDescription className="flex flex-wrap items-center gap-3">
             <span>
-              Le catalogue et les prix sont libres d'accès. Un règlement unique
-              ouvre le téléphone, le WhatsApp et l'e-mail de tous les
-              fournisseurs, définitivement.
+              Un règlement unique débloque l'accès complet à la plateforme :
+              consultation des annonces et contact direct (téléphone, WhatsApp, e-mail)
+              avec tous les fournisseurs.
             </span>
             <Button size="sm" render={<Link to={paths.clientActivate} />}>
               Activer mon accès

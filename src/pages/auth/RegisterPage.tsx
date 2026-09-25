@@ -1,16 +1,34 @@
 /**
- * Inscription client. Le backend attend `first_name`, `last_name`, `phone`,
- * `password` et `password_confirmation` — pas de champ `name` ni de choix de
- * type de compte (les fournisseurs sont créés par l'administration).
+ * Inscription client — avec flux de paiement post-inscription.
  *
- * L'inscription ne donne pas l'accès à vie : à l'arrivée dans l'espace client,
- * le bandeau d'activation invite à le régler.
+ * Après la création du compte, le comportement dépend du mode de paiement
+ * configuré en base (setting `payment_gateway_active`) :
+ *
+ *  - Gateway (true)  → on initie immédiatement le paiement et on affiche le
+ *                      formulaire OTP Orange Money. Le succès active le compte
+ *                      et redirige vers l'espace client.
+ *  - Manuel (false)  → le compte est créé, on affiche les instructions de
+ *                      virement et on invite le client à contacter le support
+ *                      pour la validation.
+ *
+ * Les fournisseurs sont créés par l'administration uniquement.
  */
 
-import { useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useRef, useState } from 'react';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  BadgeCheckIcon,
+  ClockIcon,
+  InfoIcon,
+  MessageCircleIcon,
+  PhoneIcon,
+  SparklesIcon,
+} from 'lucide-react';
 
+import { OrangeMoneyGatewayForm } from '@/components/shared/orange-money-gateway-form';
+import { PaymentInstructions } from '@/components/shared/payment-instructions';
 import { FormField } from '@/components/shared/form-field';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
@@ -24,8 +42,13 @@ import {
 import { Spinner } from '@/components/ui/spinner';
 import { useAsyncAction } from '@/hooks/use-async';
 import { useAuth } from '@/hooks/use-auth';
+import { useSettings } from '@/context/settings-context';
+import { getErrorMessage, isApiError } from '@/lib/api-client';
+import { formatPrice } from '@/lib/format';
 import { notify } from '@/lib/notify';
+import { clientService } from '@/services/client.service';
 import { paths } from '@/routes/paths';
+import type { PaymentInitiation } from '@/types/models';
 
 import { AuthError, AuthHeading, PasswordInput } from './auth-parts';
 
@@ -39,20 +62,46 @@ const EMPTY_FORM = {
 };
 
 export function RegisterPage() {
-  const { register } = useAuth();
+  const { register, refreshUser, isAuthenticated, hasLifetimeAccess } = useAuth();
+  const {
+    platformName,
+    paymentGatewayActive,
+    clientLifetimeAccessFee,
+    currency,
+    supportPhone,
+    supportEmail,
+    supportWhatsapp,
+  } = useSettings();
+
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
   const [form, setForm] = useState(EMPTY_FORM);
   const [accepted, setAccepted] = useState(false);
-  /** Vérification locale : évite un aller-retour serveur pour une faute de frappe. */
   const [mismatch, setMismatch] = useState<string | null>(null);
 
+  /** Étape post-inscription : null = formulaire, 'payment' = flux paiement */
+  const [registeredPhone, setRegisteredPhone] = useState<string | null>(null);
+  const [initiation, setInitiation] = useState<PaymentInitiation | null>(null);
+  const [isInitiating, setIsInitiating] = useState(false);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [isGatewaySubmitting, setIsGatewaySubmitting] = useState(false);
+  const [paymentSuccess, setPaymentSuccess] = useState(false);
+
+  const hasRegisteredRef = useRef(false);
   const action = useAsyncAction(register);
+
+  // Si l'utilisateur est déjà connecté avant de venir sur la page et n'est pas dans le flux d'inscription
+  if (isAuthenticated && !hasRegisteredRef.current && registeredPhone === null) {
+    return <Navigate to={hasLifetimeAccess ? paths.clientHome : paths.clientActivate} replace />;
+  }
 
   const update = (key: keyof typeof EMPTY_FORM) => (value: string) =>
     setForm((previous) => ({ ...previous, [key]: value }));
 
+  /* ---------------------------------------------------------------------- */
+  /* Inscription                                                             */
+  /* ---------------------------------------------------------------------- */
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
@@ -62,30 +111,315 @@ export function RegisterPage() {
     }
     setMismatch(null);
 
+    const phone = form.phone.replace(/\s/g, '');
+    hasRegisteredRef.current = true;
+    setRegisteredPhone(phone);
+
     const user = await action.run({
       ...form,
       first_name: form.first_name.trim(),
       last_name: form.last_name.trim(),
       email: form.email.trim(),
-      // Le backend attend les 8 chiffres nationaux ; l'indicatif est fixe.
-      phone: form.phone.replace(/\s/g, ''),
+      phone,
     });
-    if (!user) return;
+    if (!user) {
+      hasRegisteredRef.current = false;
+      setRegisteredPhone(null);
+      return;
+    }
 
-    notify.success('Compte créé', {
-      description: 'Activez votre accès à vie pour joindre les fournisseurs.',
-    });
+    notify.success('Compte créé avec succès !');
 
-    const redirect = searchParams.get('redirect');
-    navigate(redirect || paths.clientActivate, { replace: true });
+    // Lancer immédiatement le paiement et afficher le flux approprié
+    await initiatePayment(phone);
   };
 
+  /* ---------------------------------------------------------------------- */
+  /* Initiation du paiement                                                 */
+  /* ---------------------------------------------------------------------- */
+  const initiatePayment = async (phone: string) => {
+    setIsInitiating(true);
+    setPaymentError(null);
+
+    try {
+      const result = await clientService.activateAccount({
+        payment_method: 'orange_money',
+        phone_number: phone,
+      });
+
+      setInitiation(result);
+
+      if (result.mode === 'gateway') {
+        notify.info('Saisissez votre code OTP pour finaliser le paiement.');
+      } else {
+        notify.info('Effectuez votre virement selon les instructions ci-dessous.');
+      }
+    } catch (cause) {
+      if (isApiError(cause) && cause.response?.status === 422) {
+        const existingData = cause.response.data?.data;
+        if (paymentGatewayActive) {
+          setInitiation({
+            mode: 'gateway',
+            amount: existingData?.amount ?? clientLifetimeAccessFee,
+            currency: existingData?.currency ?? currency,
+            method: 'Orange Money',
+            user_phone: phone,
+          });
+          notify.info('Saisissez votre code OTP pour finaliser le paiement.');
+          return;
+        }
+        if (existingData?.instructions) {
+          setInitiation({
+            mode: 'manual',
+            amount: existingData.amount ?? clientLifetimeAccessFee,
+            currency: existingData.currency ?? currency,
+            instructions: existingData.instructions,
+          });
+          return;
+        }
+        const msg = cause.response.data?.message ?? 'Un paiement est déjà en cours.';
+        setPaymentError(msg);
+        return;
+      }
+      const msg = getErrorMessage(cause, "L'initiation du paiement a échoué.");
+      setPaymentError(msg);
+    } finally {
+      setIsInitiating(false);
+    }
+  };
+
+  /* ---------------------------------------------------------------------- */
+  /* Confirmation paiement OTP                                               */
+  /* ---------------------------------------------------------------------- */
+  const handleGatewaySubmit = async ({ phone, otp }: { phone: string; otp: string }) => {
+    setIsGatewaySubmitting(true);
+    try {
+      const res = await clientService.gatewayActivate({ phone, otp });
+      notify.success(res.message || 'Paiement validé — votre accès est actif !');
+      setPaymentSuccess(true);
+      await refreshUser();
+
+      const redirect = searchParams.get('redirect');
+      navigate(redirect || paths.clientHome, { replace: true });
+    } catch (cause) {
+      notify.apiError(cause, 'Échec du paiement Orange Money.');
+      throw cause;
+    } finally {
+      setIsGatewaySubmitting(false);
+    }
+  };
+
+  /* ---------------------------------------------------------------------- */
+  /* Rendu — Phase de paiement                                              */
+  /* ---------------------------------------------------------------------- */
+  if (registeredPhone !== null) {
+    // Chargement de l'initiation
+    if (isInitiating) {
+      return (
+        <div className="space-y-4">
+          <AuthHeading
+            title="Activation de votre accès"
+            description="Initialisation du paiement en cours…"
+          />
+          <div className="flex justify-center py-8">
+            <Spinner className="size-8 text-primary" />
+          </div>
+        </div>
+      );
+    }
+
+    // Erreur d'initiation
+    if (paymentError && !initiation) {
+      return (
+        <div className="space-y-4">
+          <AuthHeading
+            title="Compte créé"
+            description="Une erreur est survenue lors de l'initialisation du paiement."
+          />
+          <Alert variant="destructive">
+            <InfoIcon />
+            <AlertTitle>Paiement non initié</AlertTitle>
+            <AlertDescription>{paymentError}</AlertDescription>
+          </Alert>
+          <div className="rounded-xl border bg-muted/40 p-4 space-y-3">
+            <p className="text-sm font-medium">
+              Votre compte est créé. Contactez-nous pour finaliser l'activation :
+            </p>
+            <div className="flex flex-col gap-2">
+              {supportPhone ? (
+                <a
+                  href={`tel:${supportPhone.replace(/\s/g, '')}`}
+                  className="inline-flex items-center gap-2 text-sm font-medium hover:underline"
+                >
+                  <PhoneIcon className="size-4 text-primary" />
+                  {supportPhone}
+                </a>
+              ) : null}
+              {supportEmail ? (
+                <a
+                  href={`mailto:${supportEmail}`}
+                  className="inline-flex items-center gap-2 text-sm font-medium hover:underline"
+                >
+                  <MessageCircleIcon className="size-4 text-primary" />
+                  {supportEmail}
+                </a>
+              ) : null}
+            </div>
+          </div>
+          <Button
+            className="w-full"
+            onClick={() => {
+              navigate(paths.clientActivate, { replace: true });
+            }}
+          >
+            Aller à l'activation
+          </Button>
+        </div>
+      );
+    }
+
+    // Mode gateway → formulaire OTP
+    if (initiation?.mode === 'gateway') {
+      return (
+        <div className="space-y-4">
+          <AuthHeading
+            title="Finaliser le paiement"
+            description={`Réglez ${formatPrice(initiation.amount ?? clientLifetimeAccessFee, initiation.currency ?? currency)} pour activer votre accès à vie et contacter les fournisseurs.`}
+          />
+          <OrangeMoneyGatewayForm
+            amount={initiation.amount ?? clientLifetimeAccessFee}
+            currency={initiation.currency ?? currency}
+            label={`Accès à vie ${platformName}`}
+            defaultPhone={initiation.user_phone || registeredPhone}
+            isSubmitting={isGatewaySubmitting}
+            onSubmit={handleGatewaySubmit}
+            onCancel={() => {
+              // Permettre de sauter le paiement et aller vers l'espace client
+              navigate(paths.clientActivate, { replace: true });
+            }}
+          />
+          <p className="text-center text-xs text-muted-foreground">
+            Vous pouvez effectuer ce paiement plus tard depuis votre espace client.
+          </p>
+        </div>
+      );
+    }
+
+    // Mode manuel → instructions de virement
+    if (initiation?.mode === 'manual') {
+      return (
+        <div className="space-y-4">
+          <AuthHeading
+            title="Compte créé — Paiement manuel"
+            description="Effectuez votre virement selon les instructions ci-dessous. Notre équipe activera votre compte dans la journée."
+          />
+          <PaymentInstructions
+            instructions={initiation.instructions}
+            label={`Accès à vie ${platformName}`}
+          />
+          <Alert>
+            <ClockIcon />
+            <AlertTitle>Validation en cours</AlertTitle>
+            <AlertDescription>
+              Dès confirmation du virement par notre équipe, votre accès à vie sera activé.
+              Vous pouvez également contacter le support directement pour accélérer la validation.
+            </AlertDescription>
+          </Alert>
+          <Button
+            className="w-full"
+            onClick={() => navigate(paths.clientActivate, { replace: true })}
+          >
+            <BadgeCheckIcon />
+            Aller à mon espace
+          </Button>
+        </div>
+      );
+    }
+
+    // paymentGatewayActive = false mais pas d'initiation réussie → fallback manuel
+    return (
+      <div className="space-y-4">
+        <AuthHeading
+          title="Compte créé !"
+          description="Pour accéder aux coordonnées des fournisseurs, vous devez activer votre accès à vie."
+        />
+        <Alert>
+          <SparklesIcon />
+          <AlertTitle>Activation requise</AlertTitle>
+          <AlertDescription>
+            Votre compte est prêt. Contactez notre équipe pour effectuer le paiement unique de{' '}
+            <strong>{formatPrice(clientLifetimeAccessFee, currency)}</strong> et obtenir votre
+            accès à vie.
+          </AlertDescription>
+        </Alert>
+        <div className="rounded-xl border bg-muted/40 p-4 space-y-3">
+          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            Contacts — {platformName}
+          </p>
+          <div className="flex flex-col gap-2">
+            {supportPhone ? (
+              <a
+                href={`tel:${supportPhone.replace(/\s/g, '')}`}
+                className="inline-flex items-center gap-2 text-sm font-medium hover:underline"
+              >
+                <PhoneIcon className="size-4 text-primary shrink-0" />
+                {supportPhone}
+              </a>
+            ) : null}
+            {supportWhatsapp ? (
+              <a
+                href={`https://wa.me/${supportWhatsapp.replace(/[^0-9]/g, '')}`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-2 text-sm font-medium hover:underline"
+              >
+                <MessageCircleIcon className="size-4 text-emerald-600 shrink-0" />
+                {supportWhatsapp}
+              </a>
+            ) : null}
+            {supportEmail ? (
+              <a
+                href={`mailto:${supportEmail}`}
+                className="inline-flex items-center gap-2 text-sm font-medium hover:underline"
+              >
+                <MessageCircleIcon className="size-4 text-primary shrink-0" />
+                {supportEmail}
+              </a>
+            ) : null}
+          </div>
+        </div>
+        <Button
+          className="w-full"
+          onClick={() => navigate(paths.clientActivate, { replace: true })}
+        >
+          Accéder à mon espace
+        </Button>
+      </div>
+    );
+  }
+
+  /* ---------------------------------------------------------------------- */
+  /* Rendu — Formulaire d'inscription                                        */
+  /* ---------------------------------------------------------------------- */
   return (
-    <form onSubmit={handleSubmit} noValidate>
+    <form onSubmit={(e) => void handleSubmit(e)} noValidate>
       <AuthHeading
         title="Créer un compte"
         description="Quelques informations suffisent pour commencer à contacter les fournisseurs."
       />
+
+      {/* Aperçu du montant de l'accès à vie (affiché que la passerelle soit active ou non) */}
+      {clientLifetimeAccessFee > 0 ? (
+        <div className="mb-5 flex items-center justify-between rounded-xl border border-primary/20 bg-primary/5 px-4 py-3">
+          <div>
+            <p className="text-xs text-muted-foreground">Accès à vie requis après inscription</p>
+            <p className="font-heading text-base font-bold text-primary">
+              {formatPrice(clientLifetimeAccessFee, currency)}
+            </p>
+          </div>
+          <SparklesIcon className="size-5 text-primary/60" />
+        </div>
+      ) : null}
 
       <FieldGroup>
         <AuthError message={action.error} />
@@ -137,7 +471,6 @@ export function RegisterPage() {
         <FormField
           label="Téléphone"
           required
-          description="Numéro sur lequel les fournisseurs pourront vous rappeler."
           error={action.fieldErrors.phone}
         >
           {(control) => (
@@ -206,8 +539,8 @@ export function RegisterPage() {
             htmlFor="accept-terms"
             className="text-sm font-normal text-muted-foreground"
           >
-            J'accepte que BCEF me mette en relation avec les fournisseurs. Les
-            transactions se concluent directement entre les parties.
+            J'accepte que {platformName || 'la plateforme'} me mette en relation avec les
+            fournisseurs. Les transactions se concluent directement entre les parties.
           </FieldLabel>
         </Field>
 

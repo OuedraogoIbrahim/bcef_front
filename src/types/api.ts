@@ -66,6 +66,7 @@ export const API_ERROR_CODE = {
   /** Compte valide, mais rattaché à un autre espace de connexion. */
   wrongSpace: 'WRONG_SPACE',
   forbiddenRole: 'FORBIDDEN_ROLE',
+  lifetimeAccessRequired: 'LIFETIME_ACCESS_REQUIRED',
 } as const;
 
 export type ApiErrorCode = (typeof API_ERROR_CODE)[keyof typeof API_ERROR_CODE];

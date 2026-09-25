@@ -18,8 +18,8 @@
  * navigateur, c'est le serveur qui refuse les données.
  */
 
+import { useEffect, type ReactNode } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
-import type { ReactNode } from 'react';
 
 import { useAuth } from '@/hooks/use-auth';
 import { paths } from '@/routes/paths';
@@ -61,8 +61,15 @@ function FullPageLoader() {
  * restent accessibles depuis les liens du pied de page.
  */
 export function RequireAuth({ children }: { children?: ReactNode }) {
-  const { isAuthenticated, isLoading, isDeactivated } = useAuth();
+  const { isAuthenticated, isLoading, isDeactivated, space, hasLifetimeAccess, refreshUser } = useAuth();
   const location = useLocation();
+
+  // Revalider le statut du compte à chaque navigation pour détecter une désactivation
+  useEffect(() => {
+    if (isAuthenticated) {
+      void refreshUser().catch(() => undefined);
+    }
+  }, [location.pathname, isAuthenticated, refreshUser]);
 
   if (isLoading) {
     return <FullPageLoader />;
@@ -78,6 +85,11 @@ export function RequireAuth({ children }: { children?: ReactNode }) {
     return <Navigate to={paths.accountDeactivated} replace />;
   }
 
+  // Un client doit d'abord régler son accès à vie pour pouvoir accéder aux pages publiques
+  if (space === 'client' && !hasLifetimeAccess) {
+    return <Navigate to={paths.clientActivate} replace />;
+  }
+
   return children ? <>{children}</> : <Outlet />;
 }
 
@@ -89,8 +101,16 @@ export function ProtectedRoute({ space, roles, permission, children }: Protected
     space: activeSpace,
     hasRole,
     hasPermission,
+    refreshUser,
   } = useAuth();
   const location = useLocation();
+
+  // Revalider le statut du compte à chaque navigation dans l'espace protégé
+  useEffect(() => {
+    if (isAuthenticated && activeSpace === space) {
+      void refreshUser().catch(() => undefined);
+    }
+  }, [location.pathname, isAuthenticated, activeSpace, space, refreshUser]);
 
   // Tant que la session persistée n'est pas revalidée, on évite un aller-retour
   // vers le login qui ferait perdre la page demandée.
@@ -138,7 +158,7 @@ export function GuestRoute({
   space: AuthSpace;
   children?: ReactNode;
 }) {
-  const { isAuthenticated, isLoading, isDeactivated, space: activeSpace } = useAuth();
+  const { isAuthenticated, isLoading, isDeactivated, space: activeSpace, hasLifetimeAccess } = useAuth();
   const location = useLocation();
 
   if (isLoading) {
@@ -150,6 +170,11 @@ export function GuestRoute({
     // qui seule permet de repartir d'une session propre.
     if (isDeactivated) {
       return <Navigate to={paths.accountDeactivated} replace />;
+    }
+
+    // Un client connecté qui n'a pas encore payé son accès à vie est dirigé vers l'activation
+    if (space === 'client' && !hasLifetimeAccess) {
+      return <Navigate to={paths.clientActivate} replace />;
     }
 
     const params = new URLSearchParams(location.search);
