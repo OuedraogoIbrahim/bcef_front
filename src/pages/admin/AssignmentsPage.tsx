@@ -1,13 +1,13 @@
 /**
- * Affectations de chauffeurs.
+ * Affectations de conducteurs.
  *
- * Une affectation relie un chauffeur du vivier à un client, soit pour une
+ * Une affectation relie un conducteur du vivier à un client, soit pour une
  * mission de location, soit pour une mise à disposition en entreprise. Comme
  * tout le reste de la plateforme, la rémunération et le contrat se règlent hors
  * ligne : la fiche ne sert qu'au suivi interne.
  *
  * ⚠️ Le statut se change par `PATCH .../status`, séparément de la fiche.
- * ⚠️ Les listes de chauffeurs et de clients sont chargées en un seul lot large
+ * ⚠️ Les listes de conducteurs et de clients sont chargées en un seul lot large
  * (100 entrées) : aucune route de recherche combinée n'existe côté backend.
  */
 
@@ -324,7 +324,7 @@ export function AssignmentsPage() {
           ) : null
         }
         title="Affectations"
-        description="Le suivi des chauffeurs placés auprès des clients : période, type de mission et avancement."
+        description="Le suivi des conducteurs placés auprès des clients : période, type de mission et avancement."
         actions={
           <Button
             onClick={openCreate}
@@ -359,11 +359,11 @@ export function AssignmentsPage() {
             onValueChange={(next) =>
               updateParams({ driver_id: next === null ? null : String(next) })
             }
-            placeholder="Tous les chauffeurs"
-            emptyMessage="Aucun chauffeur."
+            placeholder="Tous les conducteurs"
+            emptyMessage="Aucun conducteur."
             disabled={driversRequest.isLoading}
             clearable
-            aria-label="Filtrer par chauffeur"
+            aria-label="Filtrer par conducteur"
           />
         </div>
 
@@ -401,7 +401,7 @@ export function AssignmentsPage() {
           description={
             hasFilters
               ? 'Aucune affectation ne correspond à ces critères.'
-              : 'Créez une affectation pour placer un chauffeur du vivier auprès d’un client.'
+              : 'Créez une affectation pour placer un conducteur du vivier auprès d’un client.'
           }
           icon={ClipboardListIcon}
           action={
@@ -429,7 +429,7 @@ export function AssignmentsPage() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Chauffeur</TableHead>
+                  <TableHead>Conducteur</TableHead>
                   <TableHead>Client</TableHead>
                   <TableHead>Type</TableHead>
                   <TableHead>Période</TableHead>
@@ -443,7 +443,7 @@ export function AssignmentsPage() {
                     <TableCell>
                       <div className="flex items-center gap-2">
                         <span className="font-medium">
-                          {assignment.driver ? fullName(assignment.driver) : 'Chauffeur inconnu'}
+                          {assignment.driver ? fullName(assignment.driver) : 'Conducteur inconnu'}
                         </span>
                         {assignment.driver?.deleted_at ? (
                           <Badge variant="outline" className="text-[0.65rem] border-destructive/40 text-destructive">
@@ -571,15 +571,15 @@ export function AssignmentsPage() {
             </DialogHeader>
 
             <FieldGroup className="py-4">
-              <FormField label="Chauffeur" required error={fieldErrors.driver_id}>
+              <FormField label="Conducteur" required error={fieldErrors.driver_id}>
                 {(control) => (
                   <SearchableSelect<number>
                     id={control.id}
                     options={driverOptions}
                     value={form.driver_id}
                     onValueChange={(next) => update('driver_id')(next)}
-                    placeholder="Choisir un chauffeur"
-                    emptyMessage="Aucun chauffeur enregistré."
+                    placeholder="Choisir un conducteur"
+                    emptyMessage="Aucun conducteur enregistré."
                     disabled={isSaving || driversRequest.isLoading}
                     required
                   />

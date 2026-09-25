@@ -237,10 +237,10 @@ export function DriversPage() {
     try {
       if (editing) {
         await adminService.updateDriver(editing.id, payload);
-        notify.success('Fiche chauffeur mise à jour.');
+        notify.success('Fiche conducteur mise à jour.');
       } else {
         await adminService.createDriver(payload);
-        notify.success('Chauffeur enregistré.');
+        notify.success('Conducteur enregistré.');
       }
 
       setIsFormOpen(false);
@@ -249,7 +249,7 @@ export function DriversPage() {
       await request.reload();
     } catch (cause) {
       setFieldErrors(getValidationErrors(cause));
-      notify.apiError(cause, "Le chauffeur n'a pas pu être enregistré.");
+      notify.apiError(cause, "Le conducteur n'a pas pu être enregistré.");
     } finally {
       setIsSaving(false);
     }
@@ -275,7 +275,7 @@ export function DriversPage() {
     if (!toDelete) return;
 
     await adminService.deleteDriver(toDelete.id);
-    notify.success('Chauffeur désactivé.');
+    notify.success('Conducteur désactivé.');
 
     setToDelete(null);
     await request.reload();
@@ -289,7 +289,7 @@ export function DriversPage() {
       notify.success(`${fullName(driver)} a été réactivé.`);
       await request.reload();
     } catch (cause) {
-      notify.apiError(cause, "Le chauffeur n'a pas pu être réactivé.");
+      notify.apiError(cause, "Le conducteur n'a pas pu être réactivé.");
     } finally {
       setRestoringId(null);
     }
@@ -305,16 +305,16 @@ export function DriversPage() {
         eyebrow={
           request.data ? (
             <Badge variant="secondary">
-              {formatNumber(request.data.total)} chauffeur(s)
+              {formatNumber(request.data.total)} conducteur(s)
             </Badge>
           ) : null
         }
-        title="Chauffeurs"
-        description="Le vivier de chauffeurs placés auprès des clients. Coordonnées strictement internes."
+        title="Conducteur"
+        description="Le vivier de conducteurs placés auprès des clients. Coordonnées strictement internes."
         actions={
           <Button onClick={openCreate}>
             <PlusIcon />
-            Nouveau chauffeur
+            Nouveau conducteur
           </Button>
         }
       />
@@ -334,7 +334,7 @@ export function DriversPage() {
             value={searchDraft}
             onChange={(event) => setSearchDraft(event.target.value)}
             placeholder="Nom ou téléphone"
-            aria-label="Rechercher un chauffeur"
+            aria-label="Rechercher un conducteur"
           />
           <Button type="submit" variant="outline" size="icon" aria-label="Rechercher">
             <SearchIcon />
@@ -427,11 +427,11 @@ export function DriversPage() {
         />
       ) : drivers.length === 0 ? (
         <EmptyState
-          title={onlyDeleted ? 'Aucun chauffeur désactivé' : 'Aucun chauffeur'}
+          title={onlyDeleted ? 'Aucun conducteur désactivé' : 'Aucun conducteur'}
           description={
             hasFilters
-              ? 'Aucun chauffeur ne correspond à ces critères.'
-              : 'Enregistrez un chauffeur pour pouvoir le placer sur une mission.'
+              ? 'Aucun conducteur ne correspond à ces critères.'
+              : 'Enregistrez un conducteur pour pouvoir le placer sur une mission.'
           }
           icon={onlyDeleted ? UserXIcon : UsersIcon}
           action={
@@ -453,7 +453,7 @@ export function DriversPage() {
             ) : (
               <Button onClick={openCreate}>
                 <PlusIcon />
-                Nouveau chauffeur
+                Nouveau conducteur
               </Button>
             )
           }
@@ -464,7 +464,7 @@ export function DriversPage() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Chauffeur</TableHead>
+                  <TableHead>Conducteur</TableHead>
                   <TableHead>Permis</TableHead>
                   <TableHead>Expérience</TableHead>
                   <TableHead>Missions</TableHead>
@@ -561,7 +561,7 @@ export function DriversPage() {
                             <Button
                               variant="outline"
                               size="sm"
-                              aria-label="Réactiver ce chauffeur"
+                              aria-label="Réactiver ce conducteur"
                               disabled={isRestoring}
                               onClick={() => void handleRestore(driver)}
                               className="gap-1.5"
@@ -611,7 +611,7 @@ export function DriversPage() {
               to={request.data.to}
               onPageChange={goToPage}
               disabled={request.isRefreshing}
-              itemLabel="chauffeurs"
+              itemLabel="conducteurs"
             />
           ) : null}
         </div>
@@ -633,7 +633,7 @@ export function DriversPage() {
           <form noValidate onSubmit={(event) => void handleSubmit(event)}>
             <DialogHeader>
               <DialogTitle>
-                {editing ? 'Modifier le chauffeur' : 'Nouveau chauffeur'}
+                {editing ? 'Modifier le conducteur' : 'Nouveau conducteur'}
               </DialogTitle>
               <DialogDescription>
                 Le statut se change directement depuis la liste, pas depuis ce
@@ -765,7 +765,7 @@ export function DriversPage() {
               </Button>
               <Button type="submit" disabled={isSaving || !isFormValid}>
                 {isSaving ? <Spinner /> : null}
-                {editing ? 'Enregistrer' : 'Créer le chauffeur'}
+                {editing ? 'Enregistrer' : 'Créer le conducteur'}
               </Button>
             </DialogFooter>
           </form>
@@ -777,7 +777,7 @@ export function DriversPage() {
         onOpenChange={(open) => {
           if (!open) setToDelete(null);
         }}
-        title="Désactiver ce chauffeur ?"
+        title="Désactiver ce conducteur ?"
         description={
           toDelete
             ? `${fullName(toDelete)} sera désactivé. Son historique de missions est conservé. Vous pourrez le réactiver à tout moment.`

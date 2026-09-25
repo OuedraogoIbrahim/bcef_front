@@ -1,6 +1,6 @@
-# Guide d'Intégration Frontend — Plateforme BCEF / Seatle Expertise
+# Guide d'Intégration Frontend — Plateforme BCEF / CTEL  Expertise
 
-Bienvenue sur la documentation d'intégration Frontend pour le projet **BCEF (Seatle Expertise)**.
+Bienvenue sur la documentation d'intégration Frontend pour le projet **BCEF (CTEL  Expertise)**.
 Ce document détaille l'architecture du projet, le modèle métier, les règles de gestion et la démarche pas-à-pas pour implémenter l'application côté Front (React / TypeScript / Vite).
 
 ---

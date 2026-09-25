@@ -1,4 +1,4 @@
-# Frontend — Plateforme BCEF / Seatle Expertise
+# Frontend — Plateforme BCEF / CTEL  Expertise
 
 Ce projet contient l'application Frontend React 19 + TypeScript + Vite + Tailwind CSS v4 + Shadcn UI.
 

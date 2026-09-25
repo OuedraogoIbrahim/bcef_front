@@ -389,7 +389,7 @@ export const DOCUMENT_RESPONSE_FILE_RULES = {
 
 export const PLATFORM = {
   name: 'BCEF',
-  legalName: 'Seatle Expertise',
+  legalName: 'CTEL  Expertise',
   tagline: 'La place de marché de la mobilité et de l’équipement au Burkina Faso',
   supportPhone: '+226 25 00 00 00',
   supportEmail: 'contact@bcef.bf',
