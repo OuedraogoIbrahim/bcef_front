@@ -301,9 +301,10 @@ export function ListingDetailPage() {
           <section className="space-y-4 rounded-xl border bg-card p-6">
             <h2 className="font-heading text-base font-semibold">Description</h2>
             <Separator />
-            <p className="text-sm leading-relaxed whitespace-pre-line text-muted-foreground">
-              {listing.description}
-            </p>
+            <div
+              className="prose-listing text-sm leading-relaxed text-muted-foreground"
+              dangerouslySetInnerHTML={{ __html: listing.description }}
+            />
 
             {listing.origin || listing.destination || listing.cargo_type ? (
               <>

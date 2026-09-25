@@ -109,3 +109,45 @@ code {
   padding: 4px 8px;
   background: var(--code-bg);
 }
+
+/* ------------------------------------------------------------------ */
+/* Rendu HTML issu de l'editeur Quill (pages de detail d'annonce)    */
+/* ------------------------------------------------------------------ */
+.prose-listing p {
+  margin-bottom: 0.5em;
+}
+.prose-listing p:last-child {
+  margin-bottom: 0;
+}
+.prose-listing strong {
+  font-weight: 600;
+}
+.prose-listing em {
+  font-style: italic;
+}
+.prose-listing s {
+  text-decoration: line-through;
+}
+.prose-listing h2 {
+  font-size: 1rem;
+  font-weight: 600;
+  margin: 0.75em 0 0.3em;
+}
+.prose-listing h3 {
+  font-size: 0.9rem;
+  font-weight: 600;
+  margin: 0.6em 0 0.25em;
+}
+.prose-listing ul {
+  list-style: disc;
+  padding-left: 1.25rem;
+  margin-bottom: 0.5em;
+}
+.prose-listing ol {
+  list-style: decimal;
+  padding-left: 1.25rem;
+  margin-bottom: 0.5em;
+}
+.prose-listing li {
+  margin-bottom: 0.2em;
+}

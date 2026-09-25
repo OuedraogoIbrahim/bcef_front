@@ -291,9 +291,10 @@ export function ListingDetailPage() {
 
             <Separator />
 
-            <p className="text-sm leading-relaxed whitespace-pre-line">
-              {listing.description}
-            </p>
+            <div
+              className="prose-listing text-sm leading-relaxed text-muted-foreground"
+              dangerouslySetInnerHTML={{ __html: listing.description }}
+            />
 
             {listing.origin || listing.destination || listing.cargo_type ? (
               <>

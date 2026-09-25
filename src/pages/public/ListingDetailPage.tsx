@@ -259,9 +259,10 @@ export function ListingDetailPage() {
 
           <section className="space-y-2">
             <h2 className="font-heading text-sm font-semibold">Description</h2>
-            <p className="text-sm leading-relaxed whitespace-pre-line text-muted-foreground">
-              {listing.description}
-            </p>
+            <div
+              className="prose-listing text-sm leading-relaxed text-muted-foreground"
+              dangerouslySetInnerHTML={{ __html: listing.description }}
+            />
           </section>
 
           {attributes.length > 0 ? (

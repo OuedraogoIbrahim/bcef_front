@@ -41,7 +41,7 @@ import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
-import { Textarea } from '@/components/ui/textarea';
+import { QuillEditor } from '@/components/shared/quill-editor';
 import { useAsync } from '@/hooks/use-async';
 import { getValidationErrors } from '@/lib/api-client';
 import {
@@ -504,13 +504,15 @@ export function ListingFormPage() {
                 error={fieldErrors.description}
               >
                 {(control) => (
-                  <Textarea
-                    {...control}
-                    rows={7}
+                  <QuillEditor
+                    id={control.id}
                     value={form.description}
-                    onChange={(event) => update('description')(event.target.value)}
+                    onChange={update('description')}
                     placeholder="Kilométrage, entretien, pièces changées, papiers à jour…"
                     disabled={isBusy}
+                    aria-invalid={control['aria-invalid']}
+                    aria-describedby={control['aria-describedby']}
+                    aria-required={control['aria-required']}
                   />
                 )}
               </FormField>

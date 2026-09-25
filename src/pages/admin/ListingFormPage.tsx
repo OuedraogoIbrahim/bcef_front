@@ -40,7 +40,7 @@ import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
-import { Textarea } from '@/components/ui/textarea';
+import { QuillEditor } from '@/components/shared/quill-editor';
 import { useAsync } from '@/hooks/use-async';
 import { getValidationErrors, storageUrl } from '@/lib/api-client';
 import {
@@ -503,12 +503,14 @@ export function ListingFormPage() {
                 description="État, équipements, conditions : tout ce qui évite un appel inutile."
               >
                 {(control) => (
-                  <Textarea
-                    {...control}
+                  <QuillEditor
+                    id={control.id}
                     value={form.description}
-                    onChange={(event) => update('description')(event.target.value)}
-                    rows={7}
+                    onChange={update('description')}
                     disabled={isBusy}
+                    aria-invalid={control['aria-invalid']}
+                    aria-describedby={control['aria-describedby']}
+                    aria-required={control['aria-required']}
                   />
                 )}
               </FormField>

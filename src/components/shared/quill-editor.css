@@ -1,0 +1,152 @@
+/*
+ * Styles de surcharge pour Quill Snow afin d'integrer
+ * l'editeur dans le design system de l'application.
+ *
+ * On adapte les couleurs aux variables CSS du design system (--border,
+ * --accent, etc.) et on aligne l'aspect visuel avec les autres champs.
+ */
+
+/* ------------------------------------------------------------------ */
+/* Conteneur principal                                               */
+/* ------------------------------------------------------------------ */
+.quill-wrapper {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius, 0.5rem);
+  border: 1px solid var(--border, hsl(var(--border)));
+  background: var(--input, hsl(var(--input)));
+  overflow: hidden;
+  transition: box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.quill-wrapper:focus-within {
+  outline: none;
+  border-color: var(--accent, hsl(var(--ring)));
+  box-shadow: 0 0 0 3px var(--accent-bg, hsl(var(--ring) / 0.2));
+}
+
+.quill-wrapper--invalid {
+  border-color: hsl(var(--destructive));
+}
+
+.quill-wrapper--invalid:focus-within {
+  box-shadow: 0 0 0 3px hsl(var(--destructive) / 0.2);
+}
+
+/* ------------------------------------------------------------------ */
+/* Barre d'outils                                                     */
+/* ------------------------------------------------------------------ */
+.quill-wrapper .ql-toolbar.ql-snow {
+  border: none;
+  border-bottom: 1px solid var(--border, hsl(var(--border)));
+  background: hsl(var(--muted) / 0.5);
+  padding: 6px 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+.quill-wrapper .ql-toolbar.ql-snow .ql-formats {
+  margin-right: 8px;
+}
+
+/* Boutons de la barre d'outils */
+.quill-wrapper .ql-toolbar.ql-snow button,
+.quill-wrapper .ql-toolbar.ql-snow .ql-picker-label {
+  border-radius: 4px;
+  transition: background 0.12s ease, color 0.12s ease;
+  color: hsl(var(--foreground));
+}
+
+.quill-wrapper .ql-toolbar.ql-snow button:hover,
+.quill-wrapper .ql-toolbar.ql-snow .ql-picker-label:hover,
+.quill-wrapper .ql-toolbar.ql-snow button.ql-active,
+.quill-wrapper .ql-toolbar.ql-snow .ql-picker-label.ql-active {
+  background: hsl(var(--accent) / 0.12);
+  color: var(--accent, hsl(var(--accent)));
+}
+
+.quill-wrapper .ql-toolbar.ql-snow .ql-stroke {
+  stroke: currentColor;
+}
+
+.quill-wrapper .ql-toolbar.ql-snow .ql-fill {
+  fill: currentColor;
+}
+
+.quill-wrapper .ql-toolbar.ql-snow .ql-picker {
+  color: hsl(var(--foreground));
+}
+
+.quill-wrapper .ql-toolbar.ql-snow .ql-picker-options {
+  background: hsl(var(--popover));
+  border-color: hsl(var(--border));
+  border-radius: var(--radius, 0.5rem);
+  box-shadow: 0 4px 12px hsl(var(--foreground) / 0.08);
+}
+
+/* ------------------------------------------------------------------ */
+/* Zone d'edition                                                     */
+/* ------------------------------------------------------------------ */
+.quill-wrapper .ql-container.ql-snow {
+  border: none;
+  font-family: inherit;
+  font-size: 0.875rem;
+  line-height: 1.6;
+  flex: 1;
+}
+
+.quill-wrapper .ql-editor {
+  min-height: 180px;
+  padding: 12px 14px;
+  background-color: hsl(var(--card)) !important;
+  color: hsl(var(--card-foreground)) !important;
+  caret-color: hsl(var(--foreground));
+}
+
+.quill-wrapper .ql-editor.ql-blank::before {
+  color: hsl(var(--muted-foreground));
+  font-style: normal;
+  left: 14px;
+  right: 14px;
+}
+
+/* Etat desactive */
+.quill-wrapper .ql-editor[contenteditable="false"] {
+  opacity: 0.6;
+  cursor: not-allowed;
+  background-color: hsl(var(--muted)) !important;
+}
+
+/* ------------------------------------------------------------------ */
+/* Contenu rendu (titres, listes, etc.)                              */
+/* ------------------------------------------------------------------ */
+.quill-wrapper .ql-editor h2 {
+  font-size: 1.1rem;
+  font-weight: 600;
+  margin-bottom: 0.4em;
+  margin-top: 0.8em;
+  color: hsl(var(--foreground));
+}
+
+.quill-wrapper .ql-editor h3 {
+  font-size: 1rem;
+  font-weight: 600;
+  margin-bottom: 0.3em;
+  margin-top: 0.6em;
+  color: hsl(var(--foreground));
+}
+
+.quill-wrapper .ql-editor p {
+  margin-bottom: 0.5em;
+}
+
+.quill-wrapper .ql-editor ul,
+.quill-wrapper .ql-editor ol {
+  padding-left: 1.25rem;
+  margin-bottom: 0.5em;
+}
+
+.quill-wrapper .ql-editor li {
+  margin-bottom: 0.2em;
+}
