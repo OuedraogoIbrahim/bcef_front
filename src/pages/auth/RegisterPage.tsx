@@ -48,6 +48,7 @@ import { formatPrice } from '@/lib/format';
 import { notify } from '@/lib/notify';
 import { clientService } from '@/services/client.service';
 import { paths } from '@/routes/paths';
+import type { ApiErrorBody } from '@/types/api';
 import type { PaymentInitiation } from '@/types/models';
 
 import { AuthError, AuthHeading, PasswordInput } from './auth-parts';
@@ -86,7 +87,6 @@ export function RegisterPage() {
   const [isInitiating, setIsInitiating] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [isGatewaySubmitting, setIsGatewaySubmitting] = useState(false);
-  const [paymentSuccess, setPaymentSuccess] = useState(false);
 
   const hasRegisteredRef = useRef(false);
   const action = useAsyncAction(register);
@@ -156,9 +156,11 @@ export function RegisterPage() {
       }
     } catch (cause) {
       if (isApiError(cause) && cause.response?.status === 422) {
-        const existingData = cause.response.data?.data;
+        const responseData = cause.response.data as (ApiErrorBody & { data?: any }) | undefined;
+        const existingData = responseData?.data;
         if (paymentGatewayActive) {
           setInitiation({
+            message: 'Paiement Orange Money',
             mode: 'gateway',
             amount: existingData?.amount ?? clientLifetimeAccessFee,
             currency: existingData?.currency ?? currency,
@@ -170,14 +172,13 @@ export function RegisterPage() {
         }
         if (existingData?.instructions) {
           setInitiation({
+            message: 'Paiement manuel',
             mode: 'manual',
-            amount: existingData.amount ?? clientLifetimeAccessFee,
-            currency: existingData.currency ?? currency,
             instructions: existingData.instructions,
           });
           return;
         }
-        const msg = cause.response.data?.message ?? 'Un paiement est déjà en cours.';
+        const msg = responseData?.message ?? 'Un paiement est déjà en cours.';
         setPaymentError(msg);
         return;
       }
@@ -196,7 +197,6 @@ export function RegisterPage() {
     try {
       const res = await clientService.gatewayActivate({ phone, otp });
       notify.success(res.message || 'Paiement validé — votre accès est actif !');
-      setPaymentSuccess(true);
       await refreshUser();
 
       const redirect = searchParams.get('redirect');
