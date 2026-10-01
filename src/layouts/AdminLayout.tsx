@@ -136,7 +136,7 @@ export function AdminLayout() {
         label: 'Opérations',
         items: [
           {
-            label: 'Chauffeurs',
+            label: 'Conducteurs',
             to: paths.adminDrivers,
             icon: UsersIcon,
             permission: 'manage_drivers',

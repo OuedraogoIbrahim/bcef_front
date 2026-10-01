@@ -12,7 +12,6 @@ import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { storageUrl } from '@/lib/api-client';
 import { CATEGORY_TYPE_LABEL } from '@/lib/constants';
-import { truncate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import type { Listing } from '@/types/models';
 
@@ -116,10 +115,6 @@ export function ListingCard({
             <span className="truncate">{listing.user.company.city}</span>
           </p>
         ) : null}
-
-        <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
-          {truncate(listing.description, 110)}
-        </p>
 
         <div className="mt-auto flex items-end justify-between gap-2 pt-1">
           <PriceTag value={listing.price} period={listing.price_period} />

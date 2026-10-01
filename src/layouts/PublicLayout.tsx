@@ -217,7 +217,7 @@ function PublicFooter() {
           links={[
             { label: 'Devenir fournisseur', to: paths.becomeProvider },
             { label: 'Espace fournisseur', to: paths.providerLogin },
-            { label: 'Administration', to: paths.adminLogin },
+            // { label: 'Administration', to: paths.adminLogin },
           ]}
         />
 

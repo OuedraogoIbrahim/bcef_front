@@ -326,6 +326,7 @@ export function ListingDetailPage() {
                 <BuildingIcon className="size-4 text-muted-foreground" />
                 {company.company_name}
               </p>
+              <p></p>
               {company.city ? (
                 <p className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
                   <MapPinIcon className="size-3.5" />
